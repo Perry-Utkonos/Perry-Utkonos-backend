@@ -23,6 +23,7 @@
     <ProjectReference Include="../Modules/Chat/Chat.Infrastructure/Chat.Infrastructure.csproj" />
     <ProjectReference Include="../Modules/Tarot/Tarot.csproj" />
     <ProjectReference Include="../Modules/Recommendations/Recommendations.csproj" />
+    <ProjectReference Include="../Modules/Compatibility/Compatibility.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.5" />
   </ItemGroup>
   <ItemGroup>

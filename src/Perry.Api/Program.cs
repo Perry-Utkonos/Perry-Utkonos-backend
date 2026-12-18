@@ -1,5 +1,6 @@
 using Perry.Api.Chat;
 using Perry.Api.Social;
+using Perry.Api.Compatibility;
 using Perry.Api.Gateway;
 using Perry.Api.Auth;
 using MediatR;
@@ -52,6 +53,7 @@ builder.Services.AddMediatR(cfg =>
     cfg.RegisterServicesFromAssembly(typeof(Scrapper.Application.UpdateDailyHoroscopesHandler).Assembly);
     cfg.RegisterServicesFromAssembly(typeof(Tarot.Application.DrawTarotReadingHandler).Assembly);
     cfg.RegisterServicesFromAssembly(typeof(Recommendations.Application.RecommendationsHandlers).Assembly);
+    cfg.RegisterServicesFromAssembly(typeof(Compatibility.Application.CompatibilityHandlers).Assembly);
     if (social)
     {
         cfg.RegisterServicesFromAssembly(typeof(Profiles.Application.ProfileHandlers).Assembly);
@@ -85,6 +87,7 @@ if (recommendationsEnabled)
     builder.Services.AddRecommendations(connection);
 }
 
+builder.Services.AddCompatibility();
 builder.Services.AddSingleton<UserSessionBuffer>();
 builder.Services.AddHostedService<SessionCleanupWorker>();
 builder.Services.AddSingleton<TaskQueue>();
@@ -117,6 +120,7 @@ if (authEnabled)
     app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
+app.MapCompatibilityModule();
 if (authEnabled)
     app.MapAuthModule();
 if (chatEnabled)
