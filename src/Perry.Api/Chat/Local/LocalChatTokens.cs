@@ -2,10 +2,11 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.IdentityModel.Tokens;
+using Auth.Application;
 
 namespace Perry.Api.Chat;
 
-internal sealed class LocalChatTokens
+internal sealed class LocalChatTokens(IAuthTokenIssuer? authTokens = null)
 {
     private const string Issuer = "perry-chat-local";
     private const string Audience = "perry-chat-local-api";
@@ -29,6 +30,11 @@ internal sealed class LocalChatTokens
 
     public object Issue(LocalChatUser user)
     {
+        if (authTokens is not null)
+        {
+            var issued = authTokens.Issue(user.Id, user.Alias);
+            return new { user, accessToken = issued.AccessToken, expiresAt = issued.ExpiresAt };
+        }
         var now = DateTime.UtcNow;
         var expires = now.AddHours(2);
         var token = new JwtSecurityToken(Issuer, Audience,

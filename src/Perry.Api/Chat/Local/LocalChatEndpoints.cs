@@ -1,4 +1,5 @@
 using System.Net;
+using Auth.Application;
 using Chat.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,7 +15,14 @@ internal static class LocalChatEndpoints
             throw new InvalidOperationException("ChatLocal разрешён только в Development");
         var group = app.MapGroup("/api/chat-local").WithTags("ChatLocal");
         group.AddEndpointFilter(new LoopbackOnlyFilter());
-        group.MapGet("/users", () => Results.Ok(LocalChatUsers.All));
+        if (!app.Configuration.GetValue<bool>("Social:Enabled"))
+        {
+            if (app.Configuration.GetValue<bool>("Auth:Enabled"))
+                group.MapGet("/users", async (IUserRepository users, CancellationToken ct) =>
+                    Results.Ok((await users.List(100, ct)).Select(user => new LocalChatUser(user.Username, user.Id))));
+            else
+                group.MapGet("/users", () => Results.Ok(LocalChatUsers.All));
+        }
         group.MapPost("/token", (LocalLoginRequest request, LocalChatTokens tokens) =>
         {
             var user = LocalChatUsers.All.FirstOrDefault(x => string.Equals(x.Alias, request.Alias, StringComparison.OrdinalIgnoreCase));
@@ -26,7 +34,7 @@ internal static class LocalChatEndpoints
             {
                 // Querying also verifies that the schema has been initialized.
                 await db.Conversations.AsNoTracking().AnyAsync(ct);
-                return Results.Ok(new { status = "ready" });
+                return Results.Ok(new { status = "ready", social = app.Configuration.GetValue<bool>("Social:Enabled") });
             }
             catch (Exception) when (!ct.IsCancellationRequested)
             {
@@ -36,8 +44,6 @@ internal static class LocalChatEndpoints
 
         var pages = Path.Combine(app.Environment.ContentRootPath, "Chat", "Local", "Pages");
         app.MapGet("/chat-local", () => Results.File(Path.Combine(pages, "index.html"), "text/html; charset=utf-8"))
-            .AddEndpointFilter(new LoopbackOnlyFilter());
-        app.MapGet("/chat-local/signalr.min.js", () => Results.File(Path.Combine(pages, "signalr.min.js"), "text/javascript; charset=utf-8"))
             .AddEndpointFilter(new LoopbackOnlyFilter());
     }
 

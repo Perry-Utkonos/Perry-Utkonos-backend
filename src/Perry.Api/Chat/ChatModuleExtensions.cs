@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using MediatR;
+using Perry.Api.Gateway;
 using Chat.Application;
 using Chat.Contracts;
 using Chat.Infrastructure;
@@ -18,16 +20,21 @@ public static class ChatModuleExtensions
         {
             if (!environment.IsDevelopment())
                 throw new InvalidOperationException("Локальная авторизация разрешена только в Development");
-            var tokens = new LocalChatTokens();
-            services.AddSingleton(tokens);
             services.AddScoped<IChatPolicy, LocalChatPolicy>();
-            services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+            if (configuration.GetValue<bool>("Auth:Enabled"))
+                services.AddSingleton<LocalChatTokens>();
+            else
             {
-                options.TokenValidationParameters = tokens.ValidationParameters;
-                options.Events = CreateJwtEvents();
-            });
+                var tokens = new LocalChatTokens();
+                services.AddSingleton(tokens);
+                services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+                {
+                    options.TokenValidationParameters = tokens.ValidationParameters;
+                    options.Events = new JwtBearerEvents { OnMessageReceived = WsGateway.ReadAccessToken };
+                });
+            }
         }
-        else
+        else if (!configuration.GetValue<bool>("Auth:Enabled"))
         {
             var authority = configuration["Chat:Authentication:Authority"];
             var audience = configuration["Chat:Authentication:Audience"];
@@ -37,25 +44,13 @@ public static class ChatModuleExtensions
             {
                 options.Authority = authority;
                 options.Audience = audience;
-                options.Events = CreateJwtEvents();
+                options.Events = new JwtBearerEvents { OnMessageReceived = WsGateway.ReadAccessToken };
             });
         }
         services.AddAuthorization();
-        services.AddSignalR();
         services.AddHostedService<ChatDispatcher>();
         return services;
     }
-
-    private static JwtBearerEvents CreateJwtEvents() => new()
-    {
-        OnMessageReceived = context =>
-        {
-            if (context.HttpContext.Request.Path.StartsWithSegments("/hubs/chat") &&
-                context.Request.Query.TryGetValue("access_token", out var token))
-                context.Token = token.ToString();
-            return Task.CompletedTask;
-        }
-    };
 
     public static IEndpointRouteBuilder MapChatModule(this IEndpointRouteBuilder app)
     {
@@ -65,23 +60,22 @@ public static class ChatModuleExtensions
             try { return await next(context); }
             catch (ChatException ex) { return Results.Problem(statusCode: ex.Status, detail: ex.Message); }
         });
-        group.MapPost("/conversations", async (CreateRequest r, ClaimsPrincipal user, IChatService service, CancellationToken ct) =>
-            Results.Ok(await service.Create(ChatIdentity.UserId(user), r.PeerId, ct)));
-        group.MapGet("/conversations", async (ClaimsPrincipal user, IChatService service, CancellationToken ct) =>
-            Results.Ok(await service.List(ChatIdentity.UserId(user), ct)));
+        group.MapPost("/conversations", async (CreateRequest r, ClaimsPrincipal user, ISender sender, CancellationToken ct) =>
+            Results.Ok(await sender.Send(new CreateConversation(WsGateway.UserId(user), r.PeerId), ct)));
+        group.MapGet("/conversations", async (ClaimsPrincipal user, ISender sender, CancellationToken ct) =>
+            Results.Ok(await sender.Send(new ListConversations(WsGateway.UserId(user)), ct)));
         group.MapGet("/conversations/{id:guid}/messages", async (Guid id, long? before, long? after, int? limit,
-            ClaimsPrincipal user, IChatService service, CancellationToken ct) =>
-            Results.Ok(await service.History(id, ChatIdentity.UserId(user), before, after, limit ?? 50, ct)));
-        group.MapPost("/conversations/{id:guid}/messages", async (Guid id, SendRequest r, ClaimsPrincipal user, IChatService service, CancellationToken ct) =>
-            Results.Ok(await service.Send(id, ChatIdentity.UserId(user), r, ct)));
-        group.MapPut("/conversations/{id:guid}/read", async (Guid id, ReadRequest r, ClaimsPrincipal user, IChatService service, CancellationToken ct) =>
+            ClaimsPrincipal user, ISender sender, CancellationToken ct) =>
+            Results.Ok(await sender.Send(new GetHistory(WsGateway.UserId(user), id, before, after, limit ?? 50), ct)));
+        group.MapPost("/conversations/{id:guid}/messages", async (Guid id, SendRequest r, ClaimsPrincipal user, ISender sender, CancellationToken ct) =>
+            Results.Ok(await sender.Send(new SendMessage(WsGateway.UserId(user), id, r), ct)));
+        group.MapPut("/conversations/{id:guid}/read", async (Guid id, ReadRequest r, ClaimsPrincipal user, ISender sender, CancellationToken ct) =>
         {
-            await service.MarkRead(id, ChatIdentity.UserId(user), r.Sequence, ct);
+            await sender.Send(new MarkRead(WsGateway.UserId(user), id, r.Sequence), ct);
             return Results.NoContent();
         });
-        group.MapGet("/conversations/{id:guid}/reads", async (Guid id, ClaimsPrincipal user, IChatService service, CancellationToken ct) =>
-            Results.Ok(await service.GetReads(id, ChatIdentity.UserId(user), ct)));
-        app.MapHub<ChatHub>("/hubs/chat", options => options.CloseOnAuthenticationExpiration = true).RequireAuthorization();
+        group.MapGet("/conversations/{id:guid}/reads", async (Guid id, ClaimsPrincipal user, ISender sender, CancellationToken ct) =>
+            Results.Ok(await sender.Send(new GetReads(WsGateway.UserId(user), id), ct)));
         return app;
     }
 }

@@ -1,11 +1,12 @@
 using System.Text.Json;
 using Chat.Infrastructure;
-using Microsoft.AspNetCore.SignalR;
+using MediatR;
+using Chat.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Perry.Api.Chat;
 
-internal sealed class ChatDispatcher(IServiceScopeFactory scopes, IHubContext<ChatHub> hub, ILogger<ChatDispatcher> logger) : BackgroundService
+internal sealed class ChatDispatcher(IServiceScopeFactory scopes, ILogger<ChatDispatcher> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -14,6 +15,8 @@ internal sealed class ChatDispatcher(IServiceScopeFactory scopes, IHubContext<Ch
             try
             {
                 using var scope = scopes.CreateScope();
+                var access = scope.ServiceProvider.GetRequiredService<global::Chat.Application.IChatPolicy>();
+                var publisher = scope.ServiceProvider.GetRequiredService<IPublisher>();
                 var db = scope.ServiceProvider.GetRequiredService<ChatDbContext>();
                 await using var tx = await db.Database.BeginTransactionAsync(stoppingToken);
                 var events = await db.Outbox.FromSqlRaw("""
@@ -22,9 +25,29 @@ internal sealed class ChatDispatcher(IServiceScopeFactory scopes, IHubContext<Ch
                     """).ToListAsync(stoppingToken);
                 foreach (var e in events)
                 {
-                    var c = await db.Conversations.AsNoTracking().SingleAsync(x => x.Id == e.ConversationId, stoppingToken);
-                    await hub.Clients.Groups($"chat-user:{c.UserA}", $"chat-user:{c.UserB}")
-                        .SendAsync("MessageCreated", new { eventId = e.Id, message = JsonSerializer.Deserialize<JsonElement>(e.Payload) }, stoppingToken);
+                    var c = await db.Conversations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == e.ConversationId, stoppingToken);
+                    MessageDto message;
+                    try
+                    {
+                        if (c is null) throw new JsonException("Missing conversation");
+                        message = JsonSerializer.Deserialize<MessageDto>(e.Payload, JsonSerializerOptions.Web)
+                            ?? throw new JsonException("Missing outbox message");
+                        if (message.Id == Guid.Empty || message.ConversationId != c.Id ||
+                            message.SenderId != c.UserA && message.SenderId != c.UserB ||
+                            string.IsNullOrWhiteSpace(message.Body) || message.Sequence < 1)
+                            throw new JsonException("Invalid outbox message");
+                    }
+                    catch (JsonException)
+                    {
+                        // Quarantine malformed payloads without changing existing databases.
+                        // PostgreSQL maps DateTime.MinValue to -infinity. Reset to NULL after repair.
+                        logger.LogError("Invalid chat outbox event {EventId}; quarantined", e.Id);
+                        e.ProcessedAt = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
+                        continue;
+                    }
+                    var recipient = message.SenderId == c.UserA ? c.UserB : c.UserA;
+                    if (await access.CanSend(message.SenderId, recipient, stoppingToken))
+                        await publisher.Publish(new MessageSentEvent(e.Id, recipient, message), stoppingToken);
                     e.ProcessedAt = DateTime.UtcNow;
                 }
                 await db.SaveChangesAsync(stoppingToken);

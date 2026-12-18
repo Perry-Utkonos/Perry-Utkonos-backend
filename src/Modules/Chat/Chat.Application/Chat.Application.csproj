@@ -7,5 +7,6 @@
   <ItemGroup>
     <ProjectReference Include="../Chat.Domain/Chat.Domain.csproj" />
     <ProjectReference Include="../Chat.Contracts/Chat.Contracts.csproj" />
+    <PackageReference Include="MediatR" Version="14.2.0" />
   </ItemGroup>
 </Project>

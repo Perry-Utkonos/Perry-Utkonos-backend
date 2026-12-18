@@ -1,10 +1,14 @@
-﻿namespace Auth.Domain;
+namespace Auth.Domain;
 
-public class User
+public sealed class User
 {
     public Guid Id { get; set; }
     public string Username { get; set; } = string.Empty;
-    public string PasswordHash { get; set; } = string.Empty; // В реальности тут будет хэш
-    public string ZodiacSign { get; set; } = string.Empty;   // Овен, Телец и т.д.
+    public string NormalizedUsername { get; set; } = string.Empty;
+    public string PasswordHash { get; set; } = string.Empty;
+    public string ZodiacSign { get; set; } = string.Empty;
+    public DateOnly? BirthDate { get; set; }
+    public TimeOnly? BirthTime { get; set; }
+    public string? BirthCity { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

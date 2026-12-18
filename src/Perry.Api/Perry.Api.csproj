@@ -13,10 +13,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Modules\Scrapper\Scrapper.Contracts\Scrapper.Contracts.csproj" />
-    <ProjectReference Include="..\Modules\Scrapper\Scrapper.Application\Scrapper.Application.csproj" />
-    <ProjectReference Include="..\Modules\Auth\Auth.Infrastructure\Auth.Infrastructure.csproj" />
-    <ProjectReference Include="..\Modules\Auth\Auth.Contracts\Auth.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Scrapper/Scrapper.Contracts/Scrapper.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Scrapper/Scrapper.Application/Scrapper.Application.csproj" />
+    <ProjectReference Include="../Modules/Auth/Auth.Contracts/Auth.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Auth/Auth.Infrastructure/Auth.Infrastructure.csproj" />
+    <ProjectReference Include="../Modules/Profiles/Profiles.Infrastructure/Profiles.Infrastructure.csproj" />
+    <ProjectReference Include="../Modules/Matching/Matching.Infrastructure/Matching.Infrastructure.csproj" />
     <ProjectReference Include="../Modules/Chat/Chat.Infrastructure/Chat.Infrastructure.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.5" />
   </ItemGroup>

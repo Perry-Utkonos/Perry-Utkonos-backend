@@ -19,45 +19,87 @@
     .mine{align-self:flex-end;background:#e9f1ff;border-color:#d1e1ff}.meta{display:block;font-size:12px;color:#596985;margin-top:4px}
     #compose{display:flex;gap:8px;margin-top:12px}#body{flex:1;min-width:0}#error{color:#ad2239;white-space:pre-wrap;margin-top:12px}
     .note{font-size:13px}#refresh{margin-top:8px} @media(max-width:700px){.layout{grid-template-columns:1fr}#messages{height:300px}main{margin-top:18px}}
+    select,input,button,label{max-width:100%;min-width:0}button{overflow-wrap:anywhere}
+    @media(max-width:500px){#compose{flex-wrap:wrap}#compose input{flex-basis:100%}.row label{flex-wrap:wrap}}
   </style>
 </head>
 <body>
 <main>
   <h1>Локальный чат</h1>
-  <p>Откройте эту страницу в двух вкладках: войдите как alice и bob, создайте диалог и отправьте сообщение.</p>
+  <p>Зарегистрируйте двух пользователей в разных вкладках или войдите через демонстрационные аккаунты alice и bob.</p>
   <section class="panel">
+    <form id="auth-form" class="row" style="margin-bottom:14px">
+      <input id="username" aria-label="Имя пользователя" placeholder="Имя пользователя" minlength="3" maxlength="32" autocomplete="username" required>
+      <input id="password" type="password" aria-label="Пароль" placeholder="Пароль от 8 символов" maxlength="128" autocomplete="current-password" required>
+      <button id="password-login" type="submit">Войти по паролю</button>
+      <button id="register" class="secondary" type="button">Зарегистрироваться</button>
+    </form>
+    <details style="margin-bottom:14px">
+      <summary>Данные рождения для регистрации (необязательно)</summary>
+      <div class="row">
+        <label>Дата <input type="date" id="birthDate"></label>
+        <label>Время <input type="time" id="birthTime"></label>
+        <label>Город <input id="birthCity" maxlength="120"></label>
+      </div>
+    </details>
     <div class="row">
       <label for="user">Пользователь <select id="user"><option>alice</option><option>bob</option><option>charlie</option></select></label>
-      <button id="login">Войти</button>
+      <button id="login" type="button">Демонстрационный вход</button>
+      <button id="logout" type="button" class="secondary" disabled>Выйти</button>
       <a href="/swagger" target="_blank" rel="noopener">Swagger</a>
     </div>
     <div id="status" role="status">Проверка PostgreSQL…</div>
     <div id="error" role="alert"></div>
   </section>
+  <section id="social" class="panel" hidden>
+    <details>
+      <summary>Моя анкета</summary>
+      <div class="row" style="margin:12px 0">
+        <label>Имя <input id="displayName" maxlength="80"></label>
+        <label>Город <input id="city" maxlength="120"></label>
+        <label>О себе <input id="bio" maxlength="500"></label>
+        <label>Интересы <input id="interests" placeholder="Кино, спорт"></label>
+        <label>Фото <textarea id="photos" rows="3" placeholder="По одной HTTPS-ссылке на строку" style="max-width:100%;min-width:0"></textarea></label>
+        <label><input id="visible" type="checkbox"> Показывать в ленте</label>
+        <button id="save-profile">Сохранить</button>
+      </div>
+    </details>
+    <p style="margin-top:12px">Выберите анкету и поставьте лайк в обеих вкладках. После взаимного лайка появится диалог.</p>
+    <div id="restore" class="row"></div>
+  </section>
   <div class="layout">
     <section class="panel">
-      <h2>Диалоги</h2>
+      <h2>Анкеты</h2>
       <label for="peer">С кем <select id="peer" disabled></select></label>
       <button id="create" style="margin-top:10px" disabled>Открыть диалог</button>
+      <div id="votes" hidden>
+        <p id="card" style="overflow-wrap:anywhere;margin-top:8px"></p>
+        <button id="like">Лайк</button>
+        <button id="pass" class="secondary">Пропустить</button>
+      </div>
+      <h2 style="margin-top:18px">Диалоги</h2>
       <div id="dialogs"></div>
       <button id="refresh" class="secondary" disabled>Обновить</button>
     </section>
     <section class="panel">
       <h2 id="title">Выберите диалог</h2>
+      <div id="end-actions" hidden style="margin-bottom:10px">
+        <button class="secondary" id="unmatch">Отменить мэтч</button>
+        <button class="secondary" id="block">Заблокировать</button>
+      </div>
       <div id="messages" aria-label="Сообщения"></div>
       <form id="compose">
         <input id="body" aria-label="Текст сообщения" placeholder="Сообщение…" maxlength="4000" autocomplete="off" disabled>
         <button id="send" disabled>Отправить</button>
       </form>
-      <p class="note" style="margin-top:12px">Здесь показаны последние 50 сообщений. Это страница ручной проверки, вход доступен только демонстрационным пользователям.</p>
+      <p class="note" style="margin-top:12px">Последние 50 сообщений. Пользователи сохраняются в PostgreSQL. После перезапуска API войдите заново.</p>
     </section>
   </div>
 </main>
-<script src="/chat-local/signalr.min.js"></script>
 <script>
 'use strict';
 const el=id=>document.getElementById(id);
-let token='',me=null,users=[],conversations=[],active=null,hub=null,pending=null,sending=false,loginVersion=0;
+let token='',me=null,users=[],conversations=[],active=null,pending=null,sending=false,loginVersion=0;
 const messages=new Map();
 function status(text){el('status').textContent=text;}
 function fail(error){el('error').textContent=error.message||String(error);}
@@ -72,6 +114,71 @@ async function api(path,method='GET',body){
     throw new Error(response.status+' '+text+(response.status===401?' — войдите заново.':''));}
   return response.status===204?null:response.json();
 }
+const socialReady=api('/api/chat-local/health').then(data=>data.social);
+let social=false,feed=[],profileLoaded=false;
+function closeDialog(){
+  active=null;pending=null;messages.clear();el('messages').replaceChildren();
+  el('title').textContent='Выберите диалог';el('body').value='';
+  el('send').disabled=true;el('body').disabled=true;el('end-actions').hidden=true;
+}
+function showCard(){
+  const profile=feed.find(p=>p.id===el('peer').value);
+  el('card').textContent=profile ? [profile.city,profile.bio,profile.interests.join(', ')].filter(Boolean).join(' · ') :
+    'Анкет пока нет. Обновите список после регистрации собеседника.';
+  for(const id of ['like','pass'])el(id).disabled=!profile;
+}
+async function loadSocial(){
+  if(!social)return;
+  if(!profileLoaded){
+    const mine=await command('profiles.me');
+    for(const key of ['displayName','city','bio','interests','photos']){
+      const value=mine.card[key];el(key).value=Array.isArray(value)?value.join(key==='photos'?'\n':', '):value;
+    }
+    el('visible').checked=mine.visible;profileLoaded=true;
+  }
+  const previous=el('peer').value;
+  feed=await command('matching.feed',{limit:100});
+  el('peer').replaceChildren();
+  for(const p of feed){
+    const option=document.createElement('option');
+    option.value=p.id;option.textContent=p.displayName+' (@'+p.username+')';el('peer').append(option);
+  }
+  if(feed.some(p=>p.id===previous))el('peer').value=previous;
+  showCard();
+  const state=await command('matching.likes');
+  const matches=await command('matching.list');
+  users=[me,...feed.map(p=>({id:p.id,alias:p.displayName})),...matches.map(m=>({id:m.peerId,alias:m.displayName}))];
+  drawDialogs();
+  el('restore').replaceChildren();
+  for(const [ids,action,label] of [[state.blockedUserIds,'unblock','Разблокировать'],[state.passedUserIds,'like','Поставить лайк']]){
+    for(const id of ids){
+      const button=document.createElement('button');button.className='secondary';
+      button.textContent=label+' · '+(state.savedNames[id]||name(id));button.onclick=()=>act(action,id);el('restore').append(button);
+    }
+  }
+  el('social').hidden=false;
+}
+el('peer').onchange=showCard;
+el('save-profile').onclick=async()=>{
+  clearError();
+  const values={visible:el('visible').checked};
+  for(const key of ['displayName','city','bio'])values[key]=el(key).value;
+  values.interests=el('interests').value.split(',').map(x=>x.trim()).filter(Boolean);
+  values.photos=el('photos').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  try{await command('profiles.update',values);status('Анкета сохранена');await loadSocial();}catch(error){fail(error);}
+};
+async function act(action,peerId){
+  clearError();
+  try{
+    const result=await command('matching.'+action,{peerId});
+    status(result.isMatch?'Взаимный лайк! Диалог открыт.':action==='like'?'Лайк отправлен. Ждём взаимности.':'Готово');
+    await loadSocial();await loadDialogs();
+    const c=conversations.find(x=>x.id===result.conversationId);
+    if(c)await select(c);
+  }catch(error){fail(error);}
+}
+for(const action of ['like','pass'])el(action).onclick=()=>act(action,el('peer').value);
+for(const action of ['unmatch','block'])el(action).onclick=()=>active&&act(action,peer(active));
 function drawDialogs(){
   el('dialogs').replaceChildren();
   for(const c of conversations){const button=document.createElement('button');button.type='button';button.textContent=name(peer(c));
@@ -90,57 +197,177 @@ function drawMessages(){
 async function markRead(){
   if(!active||document.visibilityState!=='visible'||!messages.size)return;
   const last=Math.max(...[...messages.values()].map(m=>m.sequence));
-  await api('/api/chat/conversations/'+active.id+'/read','PUT',{sequence:last});
+  await command('chat.read',{conversationId:active.id,sequence:last});
 }
-async function loadDialogs(){conversations=await api('/api/chat/conversations');drawDialogs();}
+async function loadDialogs(){
+  conversations=await command('chat.list');
+  if(active&&!conversations.some(c=>c.id===active.id))closeDialog();
+  drawDialogs();
+}
 async function loadHistory(){
   if(!active)return;
-  const id=active.id;const list=await api('/api/chat/conversations/'+id+'/messages?limit=50');
-  if(active?.id!==id)return;
-  // Keep messages that arrived through SignalR while this request was in flight.
-  for(const message of list)messages.set(message.id,message);
+  const id=active.id;
+  let after=messages.size ? Math.max(...[...messages.values()].map(m=>m.sequence)) : null;
+  do{
+    const list=await command('chat.history',{conversationId:id,after,limit:50});
+    if(active?.id!==id)return;
+    for(const message of list)messages.set(message.id,message);
+    if(after===null||list.length<50)break;
+    after=list.at(-1).sequence;
+  }while(true);
   drawMessages();el('messages').scrollTop=el('messages').scrollHeight;await markRead();
 }
 async function select(c){
+  el('end-actions').hidden=!social;
   clearError();active=c;messages.clear();el('messages').replaceChildren();el('title').textContent='Диалог с '+name(peer(c));
   el('body').disabled=false;el('send').disabled=false;drawDialogs();await loadHistory();
 }
-el('login').onclick=async()=>{
-  clearError();const version=++loginVersion;el('login').disabled=true;
-  try{
-    if(hub)await hub.stop();token='';me=null;active=null;pending=null;messages.clear();el('messages').replaceChildren();
-    el('dialogs').replaceChildren();el('title').textContent='Выберите диалог';el('body').disabled=true;el('send').disabled=true;
-    users=await api('/api/chat-local/users');
-    const login=await api('/api/chat-local/token','POST',{alias:el('user').value});token=login.accessToken;me=login.user;
-    el('peer').replaceChildren();for(const u of users.filter(u=>u.id!==me.id)){const option=document.createElement('option');option.value=u.id;option.textContent=u.alias;el('peer').append(option);}
-    hub=new signalR.HubConnectionBuilder().withUrl('/hubs/chat',{accessTokenFactory:()=>token}).withAutomaticReconnect().build();
-    hub.on('MessageCreated',async event=>{
+let socket,refreshToken,renewTimer,retryTimer,retries=0;
+const waiting=new Map();
+function rejectRequests(){
+  for(const item of waiting.values())item.reject(new Error('Связь прервалась. Повторите отправку после подключения.'));
+  waiting.clear();
+}
+function command(type,payload={}){
+  return new Promise((resolve,reject)=>{
+    if(socket?.readyState!==WebSocket.OPEN)return reject(new Error('Нет соединения с сервером.'));
+    const requestId=crypto.randomUUID();
+    const timer=setTimeout(()=>{waiting.delete(requestId);reject(new Error('Истекло время ожидания ответа.'));},15000);
+    waiting.set(requestId,{resolve:value=>{clearTimeout(timer);resolve(value);},reject:error=>{clearTimeout(timer);reject(error);}});
+    socket.send(JSON.stringify({type,requestId,payload}));
+  });
+}
+function reset(){
+  profileLoaded=false;feed=[];users=[];closeDialog();
+  for(const key of ['displayName','city','bio','interests','photos'])el(key).value='';
+  el('restore').replaceChildren();el('card').textContent='';
+  el('social').hidden=true;el('votes').hidden=true;
+  ++loginVersion;clearTimeout(renewTimer);clearTimeout(retryTimer);retries=0;
+  const old=socket;socket=null;old?.close();rejectRequests();
+  token='';refreshToken=null;me=null;active=null;pending=null;messages.clear();conversations=[];
+  for(const id of ['dialogs','messages','peer'])el(id).replaceChildren();
+  for(const id of ['peer','create','refresh','send','body','logout'])el(id).disabled=true;
+  el('title').textContent='Выберите диалог';el('body').value='';
+}
+async function setSession(login,version){
+  if(version!==loginVersion)return;
+  token=login.accessToken;refreshToken=login.refreshToken;
+  me={id:login.user.id,alias:login.user.alias||login.user.username};
+  el('logout').disabled=false;
+  clearTimeout(renewTimer);
+  if(refreshToken)renewTimer=setTimeout(async()=>{
+    try{
+      const data=await api('/auth/refresh','POST',{refreshToken});
       if(version!==loginVersion)return;
-      try{const message=event.message;if(active?.id===message.conversationId){messages.set(message.id,message);drawMessages();await markRead();}await loadDialogs();}catch(error){fail(error);}
-    });
-    hub.onreconnecting(()=>status('Соединение прервано, переподключение…'));
-    hub.onreconnected(async()=>{try{status('В сети: '+me.alias);await loadDialogs();await loadHistory();}catch(error){fail(error);}});
-    hub.onclose(()=>{if(version===loginVersion)status('Соединение закрыто. Войдите заново.');});
-    await hub.start();await loadDialogs();status('В сети: '+me.alias+' · PostgreSQL и SignalR подключены');
-    el('peer').disabled=false;el('create').disabled=false;el('refresh').disabled=false;
-  }catch(error){el('peer').disabled=true;el('create').disabled=true;el('refresh').disabled=true;fail(error);status('Не удалось подключиться.');}
-  finally{el('login').disabled=false;}
+      const previous=socket;socket=null;previous?.close();rejectRequests();clearTimeout(retryTimer);
+      await setSession(data,version);
+    }catch(error){if(version===loginVersion){reset();fail(error);status('Войдите заново.');}}
+  },Math.max(1000,Date.parse(login.expiresAt)-Date.now()-20000));
+  await loadUsers();
+  if(version===loginVersion)openSocket(version);
+}
+async function loadUsers(){
+  const version=loginVersion;
+  social=await socialReady;
+  if(version!==loginVersion)return;
+  el('create').hidden=social;
+  if(social)return;
+  const list=await api('/api/chat-local/users');
+  if(version!==loginVersion)return;
+  users=list;
+  const previous=el('peer').value;
+  el('peer').replaceChildren();
+  for(const u of users.filter(u=>u.id!==me.id)){
+    const option=document.createElement('option');option.value=u.id;option.textContent=u.alias;el('peer').append(option);
+  }
+  if(users.some(u=>u.id===previous))el('peer').value=previous;
+}
+function openSocket(version){
+  if(version!==loginVersion)return;
+  const url=new URL('/ws',location.href);
+  url.protocol=location.protocol==='https:'?'wss:':'ws:';
+  url.searchParams.set('access_token',token);
+  const ws=socket=new WebSocket(url);
+  ws.onopen=async()=>{
+    if(socket!==ws)return;
+    retries=0;clearError();status('В сети · '+me.alias+' · WebSocket');
+    for(const id of ['peer','create','refresh'])el(id).disabled=false;
+    try{await loadSocial();el('votes').hidden=!social;await loadDialogs();await loadHistory();}catch(error){if(socket===ws)fail(error);}
+  };
+  ws.onmessage=async e=>{
+    if(socket!==ws)return;
+    const frame=JSON.parse(e.data);
+    if(frame.requestId){
+      const item=waiting.get(frame.requestId);if(!item)return;
+      waiting.delete(frame.requestId);
+      if(frame.type==='error')item.reject(new Error(frame.status+' '+frame.detail));
+      else item.resolve(frame.payload);
+    }else if(frame.type==='matching.created'||frame.type==='matching.ended'){
+      if(frame.type==='matching.ended'&&active&&peer(active)===frame.payload.peerId)closeDialog();
+      status(frame.type==='matching.created'?'Взаимный лайк! Выберите диалог.':'Мэтч завершён.');
+      try{await loadDialogs();await loadSocial();}catch(error){if(socket===ws)fail(error);}
+    }else if(frame.type==='chat.message.sent'){
+      const message=frame.payload.message;
+      try{
+        if(active?.id===message.conversationId){
+          messages.set(message.id,message);drawMessages();await markRead();
+        }
+        await loadDialogs();
+      }catch(error){if(socket===ws)fail(error);}
+    }
+  };
+  ws.onclose=()=>{
+    if(socket!==ws)return;
+    rejectRequests();
+    if(++retries>5){status('Соединение закрыто. Войдите заново.');return;}
+    status('Восстанавливаем соединение…');
+    retryTimer=setTimeout(()=>openSocket(version),Math.min(8000,500*2**retries));
+  };
+}
+async function connect(authenticate){
+  clearError();
+  const previous=refreshToken;
+  reset();const version=loginVersion;
+  for(const id of ['login','password-login','register'])el(id).disabled=true;
+  try{
+    if(previous)await api('/auth/logout','POST',{refreshToken:previous});
+    const login=await authenticate();el('password').value='';
+    for(const id of ['birthCity','birthTime','birthDate'])el(id).value='';
+    await setSession(login,version);
+  }catch(error){if(version===loginVersion){fail(error);status('Не удалось подключиться.');}}
+  finally{for(const id of ['login','password-login','register'])el(id).disabled=false;}
+}
+el('logout').onclick=async()=>{
+  const previous=refreshToken;
+  reset();clearError();status('Вы вышли из чата.');
+  if(previous)try{await api('/auth/logout','POST',{refreshToken:previous});}catch(error){fail(error);}
+};
+el('login').onclick=()=>connect(()=>api('/api/chat-local/token','POST',{alias:el('user').value}));
+el('auth-form').onsubmit=event=>{
+  event.preventDefault();const credentials={username:el('username').value,password:el('password').value};
+  connect(()=>api('/auth/login','POST',credentials));
+};
+el('register').onclick=()=>{
+  if(!el('auth-form').reportValidity())return;
+  const credentials={username:el('username').value,password:el('password').value};
+  for(const key of ['birthDate','birthTime','birthCity'])credentials[key]=el(key).value||null;
+  connect(()=>api('/auth/register','POST',credentials));
 };
 el('create').onclick=async()=>{
-  clearError();try{const c=await api('/api/chat/conversations','POST',{peerId:el('peer').value});await loadDialogs();await select(c);}catch(error){fail(error);}
+  clearError();try{const c=await command('chat.create',{peerId:el('peer').value});await loadDialogs();await select(c);}catch(error){fail(error);}
 };
-el('refresh').onclick=async()=>{clearError();try{await loadDialogs();await loadHistory();}catch(error){fail(error);}};
+el('refresh').onclick=async()=>{clearError();try{await loadUsers();await loadSocial();await loadDialogs();await loadHistory();}catch(error){fail(error);}};
 el('compose').onsubmit=async event=>{
   event.preventDefault();if(sending||!active)return;const body=el('body').value;if(!body.trim())return;
   if(!pending||pending.body!==body||pending.conversationId!==active.id)pending={body,clientMessageId:crypto.randomUUID(),conversationId:active.id};
   sending=true;el('send').disabled=true;clearError();
-  try{const message=await api('/api/chat/conversations/'+pending.conversationId+'/messages','POST',{body:pending.body,clientMessageId:pending.clientMessageId});
+  try{const message=await command('chat.send',pending);
     if(active?.id===message.conversationId){messages.set(message.id,message);drawMessages();}
     if(el('body').value===body)el('body').value='';pending=null;
   }catch(error){fail(error);}finally{sending=false;el('send').disabled=!active;}
 };
-document.addEventListener('visibilitychange',()=>{if(me)markRead().catch(fail);});
-api('/api/chat-local/health').then(()=>status('PostgreSQL готова. Выберите пользователя и войдите.')).catch(fail);
+document.addEventListener('visibilitychange',()=>{if(me&&socket?.readyState===WebSocket.OPEN)markRead().catch(fail);});
+socialReady.then(()=>status('PostgreSQL готова. Выберите пользователя и войдите.')).catch(fail);
 </script>
 </body>
 </html>

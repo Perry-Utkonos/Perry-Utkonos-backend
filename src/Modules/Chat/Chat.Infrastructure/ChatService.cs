@@ -10,10 +10,13 @@ internal sealed class ChatService(ChatDbContext db, IChatPolicy policy) : IChatS
 {
     public async Task<Conversation> RequireMember(Guid id, Guid user, CancellationToken ct)
     {
-        return await db.Conversations.AsNoTracking().SingleOrDefaultAsync(
-            x => x.Id == id && (x.UserA == user || x.UserB == user), ct)
-            ?? throw new ChatException(404, "Диалог не найден");
+        var c = await db.Conversations.AsNoTracking().SingleOrDefaultAsync(
+            x => x.Id == id && (x.UserA == user || x.UserB == user), ct);
+        if (c is null || !await policy.CanRead(user, c.UserA == user ? c.UserB : c.UserA, ct))
+            throw new ChatException(404, "Диалог не найден");
+        return c;
     }
+
     public async Task<Conversation> Create(Guid actor, Guid peer, CancellationToken ct)
     {
         if (peer == Guid.Empty || actor == peer) throw new ChatException(400, "Некорректный участник");
@@ -36,13 +39,13 @@ internal sealed class ChatService(ChatDbContext db, IChatPolicy policy) : IChatS
         var rows = await db.Conversations.FromSqlInterpolated($"SELECT * FROM chat.\"Conversations\" WHERE \"Id\" = {id} FOR UPDATE").ToListAsync(ct);
         var c = rows.SingleOrDefault();
         if (c is null || (c.UserA != actor && c.UserB != actor)) throw new ChatException(404, "Диалог не найден");
+        if (!await policy.CanSend(actor, c.UserA == actor ? c.UserB : c.UserA, ct)) throw new ChatException(403, "Отправка запрещена");
         var previous = await db.Messages.SingleOrDefaultAsync(x => x.ConversationId == id && x.SenderId == actor && x.ClientMessageId == request.ClientMessageId, ct);
         if (previous is not null)
         {
             if (previous.Body != request.Body) throw new ChatException(409, "Идентификатор уже использован с другим текстом");
             await tx.CommitAsync(ct); return previous;
         }
-        if (!await policy.CanSend(actor, c.UserA == actor ? c.UserB : c.UserA, ct)) throw new ChatException(403, "Отправка запрещена");
         var message = new Message { Id = Guid.NewGuid(), ConversationId = id, SenderId = actor,
             ClientMessageId = request.ClientMessageId, Sequence = ++c.Sequence, Body = request.Body, CreatedAt = DateTime.UtcNow };
         db.Messages.Add(message);
@@ -53,6 +56,7 @@ internal sealed class ChatService(ChatDbContext db, IChatPolicy policy) : IChatS
     }
     public async Task MarkRead(Guid id, Guid actor, long sequence, CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var c = await RequireMember(id, actor, ct);
         if (sequence < 0 || sequence > c.Sequence) throw new ChatException(400, "Некорректная позиция прочтения");
         await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -60,14 +64,20 @@ internal sealed class ChatService(ChatDbContext db, IChatPolicy policy) : IChatS
             ON CONFLICT ("ConversationId", "UserId") DO UPDATE
             SET "Sequence" = GREATEST(chat."Reads"."Sequence", EXCLUDED."Sequence")
             """, ct);
+        await tx.CommitAsync(ct);
     }
 
-    public async Task<List<Conversation>> List(Guid actor, CancellationToken ct) =>
-        await db.Conversations.AsNoTracking().Where(x => x.UserA == actor || x.UserB == actor)
-            .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Take(100).ToListAsync(ct);
+    public async Task<List<Conversation>> List(Guid actor, CancellationToken ct)
+    {
+        var allowed = await policy.AllowedPeers(actor, ct);
+        var query = db.Conversations.AsNoTracking().Where(c => c.UserA == actor || c.UserB == actor);
+        if (allowed != null) query = query.Where(c => allowed.Contains(c.UserA) || allowed.Contains(c.UserB));
+        return await query.OrderByDescending(c => c.CreatedAt).ThenBy(c => c.Id).Take(100).ToListAsync(ct);
+    }
 
     public async Task<List<Message>> History(Guid id, Guid actor, long? before, long? after, int limit, CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         await RequireMember(id, actor, ct);
         if (before.HasValue && after.HasValue) throw new ChatException(400, "Укажите before или after");
         if (before < 0 || after < 0 || limit < 1 || limit > 100) throw new ChatException(400, "Некорректные параметры страницы");
@@ -75,12 +85,17 @@ internal sealed class ChatService(ChatDbContext db, IChatPolicy policy) : IChatS
         if (before.HasValue) query = query.Where(x => x.Sequence < before.Value);
         if (after.HasValue) query = query.Where(x => x.Sequence > after.Value);
         var ordered = after.HasValue ? query.OrderBy(x => x.Sequence) : query.OrderByDescending(x => x.Sequence);
-        return await ordered.Take(limit).ToListAsync(ct);
+        var result = await ordered.Take(limit).ToListAsync(ct);
+        await tx.CommitAsync(ct);
+        return result;
     }
 
     public async Task<List<ReadPosition>> GetReads(Guid id, Guid actor, CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         await RequireMember(id, actor, ct);
-        return await db.Reads.AsNoTracking().Where(x => x.ConversationId == id).ToListAsync(ct);
+        var result = await db.Reads.AsNoTracking().Where(x => x.ConversationId == id).ToListAsync(ct);
+        await tx.CommitAsync(ct);
+        return result;
     }
 }
