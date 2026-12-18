@@ -39,7 +39,13 @@
   <Folder Name="/src/Modules/Recommendations/">
     <Project Path="src/Modules/Recommendations/Recommendations.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Compatibility/">
+    <Project Path="src/Modules/Compatibility/Compatibility.csproj" />
+  </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/LocalLauncher/LocalLauncher.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Compatibility.Tests/Compatibility.Tests.csproj" />
   </Folder>
 </Solution>
