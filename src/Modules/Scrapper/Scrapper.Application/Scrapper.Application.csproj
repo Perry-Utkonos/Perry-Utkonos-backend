@@ -6,4 +6,14 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="MediatR" Version="14.2.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Scrapper.Contracts/Scrapper.Contracts.csproj" />
+    <ProjectReference Include="../Scrapper.Domain/Scrapper.Domain.csproj" />
+  </ItemGroup>
+
 </Project>

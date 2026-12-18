@@ -89,6 +89,15 @@ public sealed class MatchingDb(DbContextOptions<MatchingDb> options) : DbContext
     public Task<bool> IsActive(Guid matchId, CancellationToken ct) =>
         Pairs.AnyAsync(p => p.MatchId == matchId, ct);
 
+    public async Task<Guid[]> ActiveMatchUserIds(CancellationToken ct)
+    {
+        var pairs = await Pairs.AsNoTracking()
+            .Where(p => p.MatchId != null && !p.BlockA && !p.BlockB)
+            .Select(p => new { p.A, p.B })
+            .ToArrayAsync(ct);
+        return pairs.SelectMany(p => new[] { p.A, p.B }).Distinct().ToArray();
+    }
+
     public Task<MatchCreatedEvent[]> Pending(CancellationToken ct) =>
         Pairs.Where(p => p.Pending).OrderBy(p => p.MatchedAt).Take(50)
             .Select(p => new MatchCreatedEvent(p.MatchId!.Value, p.A, p.B)).ToArrayAsync(ct);

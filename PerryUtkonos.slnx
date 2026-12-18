@@ -27,6 +27,18 @@
     <Project Path="src/Modules/Matching/Matching.Application/Matching.Application.csproj" />
     <Project Path="src/Modules/Matching/Matching.Infrastructure/Matching.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Scrapper/">
+    <Project Path="src/Modules/Scrapper/Scrapper.Contracts/Scrapper.Contracts.csproj" />
+    <Project Path="src/Modules/Scrapper/Scrapper.Domain/Scrapper.Domain.csproj" />
+    <Project Path="src/Modules/Scrapper/Scrapper.Application/Scrapper.Application.csproj" />
+    <Project Path="src/Modules/Scrapper/Scrapper.Infrastructure/Scrapper.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Tarot/">
+    <Project Path="src/Modules/Tarot/Tarot.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Recommendations/">
+    <Project Path="src/Modules/Recommendations/Recommendations.csproj" />
+  </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/LocalLauncher/LocalLauncher.csproj" />
   </Folder>

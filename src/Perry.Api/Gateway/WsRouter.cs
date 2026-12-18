@@ -3,6 +3,9 @@ using Chat.Application;
 using Chat.Contracts;
 using Matching.Contracts;
 using Profiles.Contracts;
+using Recommendations.Application;
+using Recommendations.Contracts;
+using Tarot.Contracts;
 using Perry.Api.Social;
 using MediatR;
 
@@ -17,6 +20,8 @@ internal static class WsRouter
     private sealed record History(Guid ConversationId, long? Before, long? After, int Limit = 50);
     private sealed record Send(Guid ConversationId, Guid ClientMessageId, string Body);
     private sealed record Read(Guid ConversationId, long Sequence);
+    private sealed record TarotDraw(Guid ConversationId, string? Question = null);
+    private sealed record RecommendationsQuery(DateOnly? Date = null);
 
     public static async Task<object> Route(ReadOnlyMemory<byte> json, Guid actor, IServiceScopeFactory scopes,
         ILogger log, CancellationToken ct)
@@ -90,6 +95,24 @@ internal static class WsRouter
                 case "chat.reads":
                     payload = await sender.Send(new GetReads(actor, Payload<Dialog>().ConversationId), ct);
                     break;
+                case "tarot.draw":
+                    var draw = Payload<TarotDraw>();
+                    payload = await sender.Send(new DrawTarotReading(actor, draw.ConversationId, draw.Question), ct);
+                    break;
+                case "recommendations.daily":
+                    if (scope.ServiceProvider.GetService<IRecommendationStore>() is null)
+                        return Error(404, "Модуль рекомендаций выключен.");
+                    var daily = frame.Payload.ValueKind == JsonValueKind.Object
+                        ? Payload<RecommendationsQuery>() : new RecommendationsQuery();
+                    payload = await sender.Send(new GetRecommendations(actor, daily.Date), ct);
+                    break;
+                case "recommendations.rebuild":
+                    if (scope.ServiceProvider.GetService<IRecommendationStore>() is null)
+                        return Error(404, "Модуль рекомендаций выключен.");
+                    var rebuild = frame.Payload.ValueKind == JsonValueKind.Object
+                        ? Payload<RecommendationsQuery>() : new RecommendationsQuery();
+                    payload = await sender.Send(new RebuildMyRecommendations(actor, rebuild.Date), ct);
+                    break;
                 default:
                     return Error(400, "Неизвестный тип команды.");
             }
@@ -99,6 +122,7 @@ internal static class WsRouter
         catch (ProfileException ex) { return Error(ex.Status, ex.Message); }
         catch (MatchingException ex) { return Error(ex.Status, ex.Message); }
         catch (ChatException ex) { return Error(ex.Status, ex.Message); }
+        catch (TarotException ex) { return Error(ex.Status, ex.Message); }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             log.LogError(ex, "WebSocket command failed");

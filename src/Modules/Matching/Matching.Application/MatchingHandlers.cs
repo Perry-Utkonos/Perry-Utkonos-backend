@@ -14,13 +14,16 @@ public interface IMatchingStore : IProfileAccess
     Task<bool> IsActive(Guid matchId, CancellationToken ct);
     Task<MatchCreatedEvent[]> Pending(CancellationToken ct);
     Task Complete(Guid matchId, CancellationToken ct);
+    Task<Guid[]> ActiveMatchUserIds(CancellationToken ct);
 }
 
 public sealed class MatchingHandlers(IMatchingStore store, IProfileDirectory profiles, IPublisher events) :
     IRequestHandler<GetLikes, LikesDto>, IRequestHandler<GetFeed, ProfileCard[]>, IRequestHandler<GetMatches, MatchDto[]>,
-    IRequestHandler<PairAction, PairResult>
+    IRequestHandler<GetActiveMatchUserIds, Guid[]>, IRequestHandler<PairAction, PairResult>
 {
     public Task<LikesDto> Handle(GetLikes query, CancellationToken ct) => store.Likes(query.Actor, ct);
+
+    public Task<Guid[]> Handle(GetActiveMatchUserIds query, CancellationToken ct) => store.ActiveMatchUserIds(ct);
 
     public async Task<ProfileCard[]> Handle(GetFeed q, CancellationToken ct)
     {

@@ -15,6 +15,14 @@ public static class ChatInfrastructureExtensions
         services.TryAddScoped<IChatPolicy, UnconfiguredChatPolicy>();
         return services;
     }
+
+    public static async Task InitializeLocalSchema(this ChatDbContext db, CancellationToken ct = default)
+    {
+        await using var stream = typeof(ChatDbContext).Assembly.GetManifestResourceStream("Chat.Initial.sql")
+            ?? throw new InvalidOperationException("Не найден скрипт схемы Chat.");
+        using var reader = new StreamReader(stream);
+        await db.Database.ExecuteSqlRawAsync(await reader.ReadToEndAsync(ct), ct);
+    }
 }
 
 internal sealed class UnconfiguredChatPolicy : IChatPolicy
