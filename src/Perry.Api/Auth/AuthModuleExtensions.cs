@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Perry.Api.Gateway;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -101,7 +102,20 @@ public static class AuthModuleExtensions
                 return Results.Unauthorized();
             var user = await users.FindById(id, ct);
             return user is null ? Results.Unauthorized()
-                : Results.Ok(new AuthUser(user.Id, user.Username, user.ZodiacSign));
+                : Results.Ok(new AuthUser(user.Id, user.Username, user.ZodiacSign, ParseNatalChart(user.NatalChart)));
         }).RequireAuthorization().Produces<AuthUser>().Produces(401);
+    }
+
+    private static NatalChartDto? ParseNatalChart(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<NatalChartDto>(json, JsonSerializerOptions.Web);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 }

@@ -25,6 +25,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS "IX_Users_NormalizedUsername" ON identity."Use
 ALTER TABLE identity."Users" ADD COLUMN IF NOT EXISTS "BirthDate" date;
 ALTER TABLE identity."Users" ADD COLUMN IF NOT EXISTS "BirthTime" time;
 ALTER TABLE identity."Users" ADD COLUMN IF NOT EXISTS "BirthCity" varchar(120);
+ALTER TABLE identity."Users" ADD COLUMN IF NOT EXISTS "BirthLatitude" double precision;
+ALTER TABLE identity."Users" ADD COLUMN IF NOT EXISTS "BirthLongitude" double precision;
+ALTER TABLE identity."Users" ADD COLUMN IF NOT EXISTS "BirthUtcOffsetMinutes" integer;
+ALTER TABLE identity."Users" ADD COLUMN IF NOT EXISTS "NatalChart" text;
 
 CREATE TABLE IF NOT EXISTS identity."Sessions" (
     "Id" uuid PRIMARY KEY,

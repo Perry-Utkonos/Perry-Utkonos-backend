@@ -15,9 +15,11 @@ internal sealed class UserRepository(AuthDbContext db) : IUserRepository
     // A duplicate name is an expected conflict, not a failed EF save operation.
     public async Task<bool> TryCreate(User user, CancellationToken ct) =>
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO identity."Users" ("Id", "Username", "NormalizedUsername", "PasswordHash", "ZodiacSign", "BirthDate", "BirthTime", "BirthCity", "CreatedAt")
+            INSERT INTO identity."Users" ("Id", "Username", "NormalizedUsername", "PasswordHash", "ZodiacSign",
+                "BirthDate", "BirthTime", "BirthCity", "BirthLatitude", "BirthLongitude", "BirthUtcOffsetMinutes", "NatalChart", "CreatedAt")
             VALUES ({user.Id}, {user.Username}, {user.NormalizedUsername}, {user.PasswordHash}, {user.ZodiacSign},
-                    {user.BirthDate}, {user.BirthTime}, {user.BirthCity}, {user.CreatedAt})
+                    {user.BirthDate}, {user.BirthTime}, {user.BirthCity}, {user.BirthLatitude}, {user.BirthLongitude},
+                    {user.BirthUtcOffsetMinutes}, {user.NatalChart}, {user.CreatedAt})
             ON CONFLICT DO NOTHING
             """, ct) == 1;
 

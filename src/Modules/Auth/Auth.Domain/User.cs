@@ -10,5 +10,9 @@ public sealed class User
     public DateOnly? BirthDate { get; set; }
     public TimeOnly? BirthTime { get; set; }
     public string? BirthCity { get; set; }
+    public double? BirthLatitude { get; set; }
+    public double? BirthLongitude { get; set; }
+    public int? BirthUtcOffsetMinutes { get; set; }
+    public string? NatalChart { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

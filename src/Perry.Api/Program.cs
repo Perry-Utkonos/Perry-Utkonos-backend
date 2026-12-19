@@ -3,6 +3,7 @@ using Perry.Api.Social;
 using Perry.Api.Gateway;
 using Perry.Api.Auth;
 using MediatR;
+using Media;
 using Microsoft.OpenApi;
 using Perry.Api.BackgroundServices;
 using Chat.Infrastructure;
@@ -55,6 +56,7 @@ var authEnabled = builder.Configuration.GetValue<bool>("Auth:Enabled");
 var chatEnabled = builder.Configuration.GetValue<bool>("Chat:Enabled");
 var scrapperEnabled = builder.Configuration.GetValue<bool>("Scrapper:Enabled");
 var recommendationsEnabled = builder.Configuration.GetValue<bool>("Recommendations:Enabled");
+var mediaEnabled = builder.Configuration.GetValue("Media:Enabled", true);
 builder.Services.AddSingleton<WsConnectionManager>();
 builder.Services.AddSingleton<INotifier>(sp => sp.GetRequiredService<WsConnectionManager>());
 builder.Services.AddMediatR(cfg =>
@@ -98,6 +100,9 @@ if (recommendationsEnabled)
     builder.Services.AddRecommendations(connection);
 }
 
+if (mediaEnabled)
+    builder.Services.AddMedia(builder.Configuration, builder.Environment);
+
 builder.Services.AddSingleton<UserSessionBuffer>();
 builder.Services.AddHostedService<SessionCleanupWorker>();
 if (scrapperEnabled && builder.Configuration.GetValue("Scrapper:ScheduleEnabled", true))
@@ -133,6 +138,8 @@ if (authEnabled)
     app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
+if (mediaEnabled)
+    app.MapMediaModule();
 if (authEnabled)
     app.MapAuthModule();
 if (chatEnabled)

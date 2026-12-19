@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Auth.Application;
 using Auth.Contracts;
 using Auth.Domain;
@@ -97,8 +98,22 @@ internal sealed class AuthSessions(AuthDbContext db, IUserRepository users, IAut
             INSERT INTO identity."RefreshTokens" ("Hash", "SessionId") VALUES ({Hash(secret)}, {session.Id})
             """, ct);
         var jwt = issuer.Issue(user.Id, user.Username, session.Id, session.ExpiresAt);
-        return new AuthResult(jwt.AccessToken, jwt.ExpiresAt, new AuthUser(user.Id, user.Username, user.ZodiacSign),
+        return new AuthResult(jwt.AccessToken, jwt.ExpiresAt,
+            new AuthUser(user.Id, user.Username, user.ZodiacSign, ParseNatalChart(user.NatalChart)),
             secret, session.ExpiresAt);
+    }
+
+    private static NatalChartDto? ParseNatalChart(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<NatalChartDto>(json, JsonSerializerOptions.Web);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static string Hash(string? token) => token?.Length == 64
