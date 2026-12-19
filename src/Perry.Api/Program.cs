@@ -1,9 +1,12 @@
 using Perry.Api.Chat;
+using Perry.Api.Compatibility;
 using Perry.Api.Social;
 using Perry.Api.Gateway;
 using Perry.Api.Auth;
+using Auth.Infrastructure;
 using MediatR;
 using Media;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using Perry.Api.BackgroundServices;
 using Chat.Infrastructure;
@@ -33,8 +36,12 @@ else if (localChatEnabled)
     }
 }
 
-var port = builder.Configuration.GetValue("Api:Port", 7000);
-builder.WebHost.UseUrls($"http://localhost:{port}");
+if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")) &&
+    string.IsNullOrWhiteSpace(builder.Configuration["Urls"]))
+{
+    var port = builder.Configuration.GetValue("Api:Port", 7000);
+    builder.WebHost.UseUrls($"http://localhost:{port}");
+}
 
 builder.Services.AddControllers();
 
@@ -66,6 +73,7 @@ builder.Services.AddMediatR(cfg =>
         cfg.RegisterServicesFromAssembly(typeof(Scrapper.Application.UpdateDailyHoroscopesHandler).Assembly);
     if (recommendationsEnabled)
         cfg.RegisterServicesFromAssembly(typeof(Recommendations.Application.RecommendationsHandlers).Assembly);
+    cfg.RegisterServicesFromAssembly(typeof(Compatibility.Application.CompatibilityHandlers).Assembly);
     if (social)
     {
         cfg.RegisterServicesFromAssembly(typeof(Tarot.Application.DrawTarotReadingHandler).Assembly);
@@ -92,13 +100,15 @@ builder.Services.AddSingleton(sp => new TarotInterpreter(
 builder.Services.AddScoped<ITarotInterpreter>(sp => sp.GetRequiredService<TarotInterpreter>());
 if (recommendationsEnabled)
 {
-    if (!social || !scrapperEnabled)
-        throw new InvalidOperationException("Recommendations требуют включённые Social и Scrapper.");
+    if (!social)
+        throw new InvalidOperationException("Recommendations требуют включённые Social.");
     var connection = builder.Configuration.GetConnectionString("Recommendations")
         ?? builder.Configuration.GetConnectionString("Scrapper")
+        ?? builder.Configuration.GetConnectionString("Auth")
         ?? throw new InvalidOperationException("Задайте ConnectionStrings:Recommendations для включения рекомендаций.");
     builder.Services.AddRecommendations(connection);
 }
+builder.Services.AddCompatibility();
 
 if (mediaEnabled)
     builder.Services.AddMedia(builder.Configuration, builder.Environment);
@@ -138,6 +148,20 @@ if (authEnabled)
     app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
+app.MapGet("/api/health", async (IServiceProvider services, CancellationToken ct) =>
+{
+    try
+    {
+        var db = services.GetService<ChatDbContext>();
+        if (db is not null) await db.Database.ExecuteSqlRawAsync("SELECT 1", ct);
+        return Results.Ok(new { status = "ok" });
+    }
+    catch (Exception) when (!ct.IsCancellationRequested)
+    {
+        return Results.Problem(statusCode: 503, detail: "PostgreSQL unavailable");
+    }
+}).AllowAnonymous();
+app.MapCompatibilityModule();
 if (mediaEnabled)
     app.MapMediaModule();
 if (authEnabled)
@@ -177,5 +201,21 @@ if (recommendationsEnabled && builder.Configuration.GetValue<bool>("Recommendati
 
 if (social && builder.Configuration.GetValue<bool>("Auth:Local:Enabled"))
     await app.InitializeSocial();
+
+if (builder.Configuration.GetValue<bool>("Database:ApplySchema"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    if (authEnabled)
+        await AuthInfrastructureExtensions.InitializeLocalSchema(
+            scope.ServiceProvider.GetRequiredService<AuthDbContext>(), app.Lifetime.ApplicationStopping);
+    if (chatEnabled)
+        await scope.ServiceProvider.GetRequiredService<ChatDbContext>().InitializeLocalSchema(app.Lifetime.ApplicationStopping);
+    if (scrapperEnabled)
+        await scope.ServiceProvider.GetRequiredService<HoroscopeDb>().InitializeSchema(app.Lifetime.ApplicationStopping);
+    if (recommendationsEnabled)
+        await scope.ServiceProvider.GetRequiredService<RecommendationsDb>().InitializeSchema(app.Lifetime.ApplicationStopping);
+    if (social)
+        await app.InitializeSocial();
+}
 
 app.Run();

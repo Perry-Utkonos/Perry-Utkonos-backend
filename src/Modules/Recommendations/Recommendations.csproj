@@ -17,6 +17,7 @@
     <ProjectReference Include="../Scrapper/Scrapper.Contracts/Scrapper.Contracts.csproj" />
     <ProjectReference Include="../Profiles/Profiles.Contracts/Profiles.Contracts.csproj" />
     <ProjectReference Include="../Matching/Matching.Contracts/Matching.Contracts.csproj" />
+    <ProjectReference Include="../Compatibility/Compatibility.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Compatibility.Contracts;
+using Perry.Api.Compatibility;
 using Chat.Application;
 using Chat.Contracts;
 using Matching.Contracts;
@@ -101,6 +103,14 @@ internal static class WsRouter
                     var draw = Payload<TarotDraw>();
                     payload = await sender.Send(new DrawTarotReading(actor, draw.ConversationId, draw.Question), ct);
                     break;
+                case "compatibility.calculate":
+                    var compatibility = Payload<CompatibilityRequest>();
+                    payload = await sender.Send(new CalculateCompatibility(compatibility.A, compatibility.B), ct);
+                    break;
+                case "compatibility.peer":
+                    payload = await scope.ServiceProvider.GetRequiredService<CompatibilityPeerCalculator>()
+                        .Calculate(actor, Payload<Peer>().PeerId, ct);
+                    break;
                 case "recommendations.daily":
                     if (scope.ServiceProvider.GetService<IRecommendationStore>() is null)
                         return Error(404, "Модуль рекомендаций выключен.");
@@ -127,6 +137,7 @@ internal static class WsRouter
         catch (MatchingException ex) { return Error(ex.Status, ex.Message); }
         catch (ChatException ex) { return Error(ex.Status, ex.Message); }
         catch (TarotException ex) { return Error(ex.Status, ex.Message); }
+        catch (CompatibilityException ex) { return Error(ex.Status, ex.Message); }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             log.LogError(ex, "WebSocket command failed");

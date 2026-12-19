@@ -14,7 +14,8 @@ public interface IProfileStore : IProfileDirectory
 
 public sealed class ProfileHandlers(IProfileStore store, IProfileAccess access) :
     INotificationHandler<UserRegisteredEvent>, IRequestHandler<GetMyProfile, MyProfile>,
-    IRequestHandler<UpdateProfile, MyProfile>, IRequestHandler<GetProfile, ProfileCard>
+    IRequestHandler<UpdateProfile, MyProfile>, IRequestHandler<GetProfile, ProfileCard>,
+    IRequestHandler<GetProfileBirthData, ProfileCompatibilityData>
 {
     public Task Handle(UserRegisteredEvent e, CancellationToken ct) => store.Ensure(e.UserId, ct);
 
@@ -93,6 +94,21 @@ public sealed class ProfileHandlers(IProfileStore store, IProfileAccess access) 
         if (card.Age is null or < 18 || !mine.OnboardingCompleted || Card(mine).Age is null or < 18 ||
             await access.IsBlocked(q.Actor, q.UserId, ct)) throw Missing();
         return card;
+    }
+
+    private static ProfileCompatibilityData CompatibilityData(Profile p) =>
+        new(p.UserId, p.Username, p.DisplayName, p.BirthDate, p.BirthTime, p.BirthCity, p.Sign, p.Interests, p.Goals);
+
+    public async Task<ProfileCompatibilityData> Handle(GetProfileBirthData q, CancellationToken ct)
+    {
+        var mine = await Own(q.Actor, ct);
+        if (q.Actor == q.UserId) return CompatibilityData(mine);
+        var profile = await store.Find(q.UserId, ct);
+        if (profile is not { Visible: true, OnboardingCompleted: true } ||
+            Card(profile).Age is null or < 18 ||
+            !mine.OnboardingCompleted || Card(mine).Age is null or < 18 ||
+            await access.IsBlocked(q.Actor, q.UserId, ct)) throw Missing();
+        return CompatibilityData(profile);
     }
 
     public async Task<MyProfile> Handle(UpdateProfile command, CancellationToken ct)

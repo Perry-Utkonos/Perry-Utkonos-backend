@@ -13,6 +13,11 @@ public sealed record ProfileChanges(string? DisplayName, string? Bio, string? Ci
 public sealed record GetMyProfile(Guid Actor) : IRequest<MyProfile>;
 public sealed record UpdateProfile(Guid Actor, ProfileChanges Changes) : IRequest<MyProfile>;
 public sealed record GetProfile(Guid Actor, Guid UserId) : IRequest<ProfileCard>;
+// Server-side data for modules that need birth data without exposing it to clients.
+public sealed record ProfileCompatibilityData(Guid UserId, string Username, string DisplayName,
+    DateOnly? BirthDate, TimeOnly? BirthTime, string? BirthCity, string? Sign,
+    string[] Interests, string[] Goals);
+public sealed record GetProfileBirthData(Guid Actor, Guid UserId) : IRequest<ProfileCompatibilityData>;
 public interface IProfileDirectory
 {
     Task Ensure(Guid actor, CancellationToken ct);

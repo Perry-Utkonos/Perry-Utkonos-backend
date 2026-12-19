@@ -1,3 +1,5 @@
+using System.Globalization;
+using Compatibility.Contracts;
 using Matching.Contracts;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -64,11 +66,10 @@ public sealed class RecommendationsHandlers(IRecommendationStore store, ISender 
 
     private async Task GenerateForUserAsync(Guid userId, DateOnly date, CancellationToken ct)
     {
-        ProfileCard? myCard = null;
+        ProfileCompatibilityData? myProfile = null;
         try
         {
-            var mine = await sender.Send(new GetMyProfile(userId), ct);
-            myCard = mine.Card;
+            myProfile = await sender.Send(new GetProfileBirthData(userId, userId), ct);
         }
         catch (ProfileException ex)
         {
@@ -82,15 +83,18 @@ public sealed class RecommendationsHandlers(IRecommendationStore store, ISender 
             return;
         }
 
-        var mySign = RecommendationCalculator.NormalizeSign(myCard?.Sign);
-        var myTags = TagsOf(myCard);
+        var mySign = RecommendationCalculator.NormalizeSign(myProfile?.Sign);
+        var myTags = TagsOf(myProfile);
         var horoscopes = new Dictionary<string, DailyHoroscopeDto?>(StringComparer.Ordinal);
 
         async Task<DailyHoroscopeDto?> HoroscopeAsync(string? sign)
         {
             if (sign is null) return null;
             if (horoscopes.TryGetValue(sign, out var cached)) return cached;
-            var loaded = await sender.Send(new GetDailyHoroscopeQuery(sign, date), ct);
+            DailyHoroscopeDto? loaded = null;
+            try { loaded = await sender.Send(new GetDailyHoroscopeQuery(sign, date), ct); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) { logger.LogDebug(ex, "Horoscope unavailable for {Sign}", sign); }
             horoscopes[sign] = loaded;
             return loaded;
         }
@@ -100,29 +104,57 @@ public sealed class RecommendationsHandlers(IRecommendationStore store, ISender 
 
         foreach (var match in matches)
         {
-            ProfileCard? peer = null;
+            ProfileCompatibilityData peer;
             try
             {
-                peer = await sender.Send(new GetProfile(userId, match.PeerId), ct);
+                peer = await sender.Send(new GetProfileBirthData(userId, match.PeerId), ct);
             }
             catch (ProfileException)
             {
                 continue;
             }
 
-            var peerSign = RecommendationCalculator.NormalizeSign(peer?.Sign);
+            var peerSign = RecommendationCalculator.NormalizeSign(peer.Sign);
             var peerTags = TagsOf(peer);
             var signScore = RecommendationCalculator.SignScore(mySign, peerSign);
             var interestScore = RecommendationCalculator.InterestScore(myTags, peerTags, out var common);
-            var score = RecommendationCalculator.TotalScore(signScore, interestScore);
 
             var peerText = myHoroscope?.Text is null && peerSign is not null
                 ? (await HoroscopeAsync(peerSign))?.Text
                 : null;
-            var reason = RecommendationCalculator.BuildReason(mySign, peerSign, common,
+            var baseReason = RecommendationCalculator.BuildReason(mySign, peerSign, common,
                 myHoroscope?.Text, peerText);
 
-            var peerName = !string.IsNullOrWhiteSpace(peer?.DisplayName)
+            int? compatibilityScore = null;
+            string? compatibilityText = null;
+            if (myProfile?.BirthDate is { } myBirth && peer.BirthDate is { } peerBirth)
+            {
+                try
+                {
+                    var report = await sender.Send(new CalculateCompatibility(
+                        new CompatibilityPersonInput(myBirth.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                            Name: myProfile.DisplayName),
+                        new CompatibilityPersonInput(peerBirth.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                            Name: peer.DisplayName)), ct);
+                    compatibilityScore = report.Result.Overall;
+                    var highlight = report.Result.Highlights.FirstOrDefault()?.Text;
+                    compatibilityText = $"Совместимость пары: {report.Result.Overall}% ({report.Result.Band})." +
+                        (string.IsNullOrWhiteSpace(highlight) ? "" : " " + highlight);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogDebug(ex, "Compatibility unavailable for {UserId}-{PeerId}", userId, match.PeerId);
+                }
+            }
+
+            // Compatibility adds the birth-date analysis (9 modules); interests stay part of the score.
+            var score = compatibilityScore is { } compatibility
+                ? Math.Clamp((int)Math.Round(0.70 * compatibility + 0.30 * interestScore, MidpointRounding.AwayFromZero), 0, 100)
+                : RecommendationCalculator.TotalScore(signScore, interestScore);
+            var reason = compatibilityText is null ? baseReason : $"{compatibilityText} {baseReason}";
+            if (reason.Length > 900) reason = reason[..899] + "…";
+
+            var peerName = !string.IsNullOrWhiteSpace(peer.DisplayName)
                 ? peer.DisplayName
                 : !string.IsNullOrWhiteSpace(match.DisplayName)
                     ? match.DisplayName
@@ -136,10 +168,10 @@ public sealed class RecommendationsHandlers(IRecommendationStore store, ISender 
         await store.ReplaceAsync(userId, date, items, ct);
     }
 
-    private static HashSet<string> TagsOf(ProfileCard? card) =>
-        RecommendationCalculator.NormalizeTags(card is null
+    private static HashSet<string> TagsOf(ProfileCompatibilityData? profile) =>
+        RecommendationCalculator.NormalizeTags(profile is null
             ? Enumerable.Empty<string>()
-            : card.Interests.Concat(card.Goals));
+            : profile.Interests.Concat(profile.Goals));
 
     private static RecommendationsDto[] Map(IReadOnlyList<StoredRecommendation> items) =>
         items.Select(r => new RecommendationsDto(
