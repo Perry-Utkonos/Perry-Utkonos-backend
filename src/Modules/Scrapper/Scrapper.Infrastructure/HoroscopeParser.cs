@@ -1,44 +1,70 @@
-using AngleSharp;
-using AngleSharp.Html.Dom;
+using System.Net;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Configuration;
+using Scrapper.Application;
 
 namespace Scrapper.Infrastructure;
 
-public interface IHoroscopeParser
+public sealed partial class HoroscopeParser(HttpClient httpClient, IConfiguration configuration) : IHoroscopeParser
 {
-    Task<string> FetchHoroscopeAsync(string zodiacSign, CancellationToken ct = default);
-}
+    private const int MaxLength = 4000;
 
-public class HoroscopeParser : IHoroscopeParser
-{
-    private readonly HttpClient _httpClient;
-    private readonly IConfiguration _config; //URL сайта берем из appsettings
+    [GeneratedRegex(@"<main[^>]*itemprop\s*=\s*[""']articleBody[""'][^>]*>(.*?)</main>",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex ArticleBody();
 
-    public HoroscopeParser(HttpClient httpClient, IConfiguration config)
-    {
-        _httpClient = httpClient;
-        _config = config;
-    }
+    [GeneratedRegex(@"<article[^>]*>(.*?)</article>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex Article();
+
+    [GeneratedRegex(@"<p[^>]*>(.*?)</p>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex Paragraph();
+
+    [GeneratedRegex(@"<[^>]+>", RegexOptions.Singleline)]
+    private static partial Regex Tags();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace();
 
     public async Task<string> FetchHoroscopeAsync(string zodiacSign, CancellationToken ct = default)
     {
+        var baseUrl = configuration["Scrapper:BaseUrl"];
+        if (string.IsNullOrWhiteSpace(baseUrl)) baseUrl = "https://horo.mail.ru";
+        var url = $"{baseUrl.TrimEnd('/')}/prediction/{Uri.EscapeDataString(zodiacSign)}/today/";
 
-        // Для примера возьмем заглушку (пока не знаем точный сайт)
-        var url = $"https://example.com/horoscope/{zodiacSign}";
+        using var response = await httpClient.GetAsync(url, ct);
+        response.EnsureSuccessStatusCode();
+        var html = await response.Content.ReadAsStringAsync(ct);
 
-        // 1. Скачиваем HTML
-        var html = await _httpClient.GetStringAsync(url, ct);
+        var paragraphs = Extract(html);
+        if (paragraphs.Count == 0)
+            throw new InvalidOperationException($"Не удалось найти текст гороскопа на странице {url}.");
 
-        // 2. Парсим через AngleSharp
-        var context = BrowsingContext.New(Configuration.Default);
-        var document = await context.OpenAsync(req => req.Content(html), ct);
-
-        // 3. Вытаскиваем текст (селекторы зависят от реального сайта!)
-        // Предположим, гороскоп лежит в <div class="horoscope-text">
-        var horoscopeElement = document.QuerySelector(".horoscope-text");
-
-        if (horoscopeElement == null)
-            throw new Exception("Не удалось найти текст гороскопа на странице");
-
-        return horoscopeElement.TextContent.Trim();
+        var text = string.Join("\n\n", paragraphs);
+        return text.Length <= MaxLength ? text : text[..MaxLength].TrimEnd();
     }
+
+    private static List<string> Extract(string html)
+    {
+        var container = Match(ArticleBody(), html) ?? Match(Article(), html);
+        if (container is null) return [];
+
+        var paragraphs = new List<string>();
+        foreach (Match match in Paragraph().Matches(container))
+        {
+            var text = Clean(match.Groups[1].Value);
+            if (text.Length >= 20) paragraphs.Add(text);
+            if (paragraphs.Count >= 10) break;
+        }
+
+        return paragraphs;
+    }
+
+    private static string? Match(Regex regex, string html)
+    {
+        var match = regex.Match(html);
+        return match.Success ? match.Groups[1].Value : null;
+    }
+
+    private static string Clean(string html) =>
+        Whitespace().Replace(WebUtility.HtmlDecode(Tags().Replace(html, " ")), " ").Trim();
 }

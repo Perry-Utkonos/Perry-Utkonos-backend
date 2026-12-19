@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Чат · Perry</title>
+  <style>
+    [hidden]{display:none!important}
+    *{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f3f5f9;color:#19253a}
+    main{max-width:1000px;margin:32px auto;padding:0 20px}h1{font-size:28px;margin-bottom:4px}p{margin:4px 0 16px;color:#526079}
+    .panel{background:white;border:1px solid #dce2ed;border-radius:14px;padding:18px;margin-bottom:16px}
+    .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}button,select,input{font:inherit;padding:9px 12px;border:1px solid #c6cfdf;border-radius:8px}
+    button{background:#245bce;color:white;border-color:#245bce;cursor:pointer}button:disabled{opacity:.5;cursor:default}
+    button.secondary{background:white;color:#245bce}label{display:flex;align-items:center;gap:8px}#status{margin-top:12px;font-size:14px;color:#526079}
+    .layout{display:grid;grid-template-columns:260px 1fr;gap:16px}.layout>.panel{margin:0;min-width:0}
+    h2{font-size:17px;margin:0 0 12px}#dialogs{display:flex;flex-direction:column;gap:8px;margin:14px 0}
+    #dialogs button{text-align:left;background:white;color:#19253a;border-color:#dce2ed}#dialogs button.active{background:#edf3ff;border-color:#245bce}
+    #messages{height:360px;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:8px;background:#f7f9fc;border-radius:10px}
+    .message{max-width:85%;padding:10px 12px;background:white;border:1px solid #e0e6ef;border-radius:12px;align-self:flex-start;overflow-wrap:anywhere;white-space:pre-wrap}
+    .mine{align-self:flex-end;background:#e9f1ff;border-color:#d1e1ff}.meta{display:block;font-size:12px;color:#596985;margin-top:4px}
+    #compose{display:flex;gap:8px;margin-top:12px}#body{flex:1;min-width:0}#error{color:#ad2239;white-space:pre-wrap;margin-top:12px}
+    .note{font-size:13px}#refresh{margin-top:8px} @media(max-width:700px){.layout{grid-template-columns:1fr}#messages{height:300px}main{margin-top:18px}}
+    select,input,button,label{max-width:100%;min-width:0}button{overflow-wrap:anywhere}
+    @media(max-width:500px){#compose{flex-wrap:wrap}#compose input{flex-basis:100%}.row label{flex-wrap:wrap}}
+    .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:14px;margin:12px 0}
+    .fields label{display:grid;gap:4px;font-size:14px;font-weight:600;align-content:start}
+    .fields input,.fields textarea{font:400 16px system-ui;width:100%;border:1px solid #c6cfdf;border-radius:8px;padding:10px}
+    .wide{grid-column:1/-1}textarea{resize:vertical}summary{cursor:pointer;font-weight:600}
+    .thumbs{display:flex;flex-wrap:wrap;gap:8px}.thumbs img,#portrait{height:110px;width:92px;border-radius:10px;object-fit:cover}
+    #profile-state{margin:8px 0;color:#2658a7}#registration{border-top:1px solid #dce2ed;padding-top:12px}
+    #profile-error{color:#ad2239}#photo-file{max-width:100%}#portrait{width:100%;height:auto;max-height:230px}
+    #auth-form{margin-bottom:14px}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  </style>
+</head>
+<body>
+<main>
+  <h1 id="mode">Чат</h1>
+  <p id="hint">Проверяем подключение к базе данных…</p>
+  <section class="panel">
+    <form id="auth-form">
+      <h2 id="auth-title">Вход</h2>
+      <div class="fields">
+        <label><span id="login-label">Логин или почта</span><input id="username" minlength="3" maxlength="254" autocomplete="username" required></label>
+        <label>Пароль<input id="password" type="password" maxlength="128" autocomplete="current-password" required></label>
+      </div>
+      <div id="registration" hidden>
+        <p>Логин от 3 до 32 символов (латиница, цифры и _). Пароль от 8 до 128 символов.</p>
+        <div class="fields">
+          <label>Электронная почта<input type="email" id="email" maxlength="254" autocomplete="email" required disabled></label>
+          <label>Дата рождения · 18+<input type="date" id="birthDate" min="1900-01-01" autocomplete="bday" required disabled></label>
+        </div>
+        <details>
+          <summary>Уточнить натальную карту · необязательно</summary>
+          <p class="note">Укажите местное время и смещение от UTC на дату рождения. Без точных данных расчёт будет приблизительным.</p>
+          <div class="fields">
+            <label>Город рождения<input id="birthCity" maxlength="120" disabled></label>
+            <label>Время рождения<input type="time" id="birthTime" disabled></label>
+            <label>Смещение от UTC, минуты<input type="number" id="birthUtcOffsetMinutes" min="-840" max="840" placeholder="Например, 180" disabled></label>
+            <label>Широта<input type="number" id="birthLatitude" min="-90" max="90" step="any" disabled></label>
+            <label>Долгота<input type="number" id="birthLongitude" min="-180" max="180" step="any" disabled></label>
+          </div>
+        </details>
+      </div>
+      <div class="actions">
+        <button id="password-login" type="submit">Войти</button>
+        <button id="register" class="secondary" type="button">Зарегистрироваться</button>
+      </div>
+    </form>
+    <div class="row">
+      <label hidden id="demo-user" for="user">Пользователь <select id="user"><option>alice</option><option>bob</option><option>charlie</option></select></label>
+      <button hidden id="login" type="button">Демонстрационный вход</button>
+      <button id="logout" type="button" class="secondary" disabled>Выйти</button>
+      <a href="/swagger" target="_blank" rel="noopener">Swagger</a>
+    </div>
+    <div id="status" role="status">Проверка PostgreSQL…</div>
+    <div id="error" role="alert"></div>
+  </section>
+  <section id="social" class="panel" hidden>
+    <details id="profile-panel">
+      <summary id="profile-title">Моя анкета</summary>
+      <p id="astro" class="note"></p>
+      <p id="profile-state" role="status"></p>
+      <form id="profile-form">
+        <div class="fields">
+          <label>Имя<input id="displayName" maxlength="80" autocomplete="given-name"></label>
+          <label>Пол<input id="gender" maxlength="40"></label>
+          <label>Город проживания<input id="city" maxlength="120" autocomplete="address-level2"></label>
+          <label class="wide">О себе<textarea id="bio" maxlength="500" rows="2"></textarea></label>
+          <label>Интересы через запятую<input id="interests" maxlength="600" placeholder="Кино, спорт"></label>
+          <label>Цели знакомства через запятую<input id="goals" maxlength="600" placeholder="Дружба, отношения"></label>
+          <label class="wide">Фотографии · до 6, первая станет основной
+            <input id="photo-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple>
+          </label>
+          <div class="thumbs wide" id="preview"></div>
+          <label class="wide">Ссылки на фото · по одной на строку
+            <textarea id="photos" rows="2" placeholder="HTTPS или /images/…"></textarea>
+          </label>
+        </div>
+        <p class="note">Загруженное фото доступно по ссылке. Чтобы убрать его из анкеты, удалите строку и сохраните изменения.</p>
+        <div class="actions">
+          <button type="submit" id="publish">Опубликовать анкету</button>
+          <button type="button" class="secondary" id="save-profile">Сохранить черновик</button>
+        </div>
+        <div id="profile-error" role="alert"></div>
+      </form>
+    </details>
+    <p id="match-tip" style="margin-top:12px" hidden>После взаимного лайка появится диалог.</p>
+    <div id="restore" class="row"></div>
+  </section>
+  <div class="layout" id="workspace" hidden>
+    <section class="panel">
+      <h2>Анкеты</h2>
+      <label for="peer">С кем <select id="peer" disabled></select></label>
+      <button id="create" style="margin-top:10px" disabled>Открыть диалог</button>
+      <div id="votes" hidden>
+        <img id="portrait" hidden alt="Фото анкеты" referrerpolicy="no-referrer">
+        <p id="card" style="overflow-wrap:anywhere;margin-top:8px"></p>
+        <button id="like">Лайк</button>
+        <button id="pass" class="secondary">Пропустить</button>
+      </div>
+      <h2 style="margin-top:18px">Диалоги</h2>
+      <div id="dialogs"></div>
+      <button id="refresh" class="secondary" disabled>Обновить</button>
+    </section>
+    <section class="panel">
+      <h2 id="title">Выберите диалог</h2>
+      <div id="end-actions" hidden style="margin-bottom:10px">
+        <button class="secondary" id="unmatch">Отменить мэтч</button>
+        <button class="secondary" id="block">Заблокировать</button>
+      </div>
+      <div id="messages" aria-label="Сообщения"></div>
+      <form id="compose">
+        <input id="body" aria-label="Текст сообщения" placeholder="Сообщение…" maxlength="4000" autocomplete="off" disabled>
+        <button id="send" disabled>Отправить</button>
+      </form>
+      <p class="note" style="margin-top:12px">Последние 50 сообщений. Пользователи сохраняются в PostgreSQL. После перезапуска API войдите заново.</p>
+    </section>
+  </div>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+let token='',me=null,users=[],conversations=[],active=null,pending=null,sending=false,loginVersion=0;
+const messages=new Map();
+let peerRead=0,historyThrough=null;
+function status(text){el('status').textContent=text;}
+function fail(error){el('error').textContent=error.message||String(error);}
+function clearError(){el('error').textContent='';}
+function name(id){return users.find(u=>u.id===id)?.alias||id;}
+function peer(c){return c.userA===me.id?c.userB:c.userA;}
+async function api(path,method='GET',body){
+  const headers={};if(token)headers.Authorization='Bearer '+token;
+  const form=body instanceof FormData;
+  if(body!==undefined&&!form)headers['Content-Type']='application/json';
+  const response=await fetch(path,{method,headers,body:form?body:JSON.stringify(body),cache:'no-store'});
+  if(!response.ok){let text='';try{const problem=await response.json();text=problem.detail||problem.message||problem.title||'';}catch{}
+    throw new Error(response.status+' '+text+(response.status===401?' — войдите заново.':''));}
+  return response.status===204?null:response.json();
+}
+const socialReady=api('/api/chat-local/health').then(data=>{
+  el('mode').textContent=data.shared?'Чат · общая база':'Локальный чат';
+  el('hint').textContent=data.shared
+    ?'Данные сохраняются в общей базе команды. Войдите по паролю или зарегистрируйтесь.'
+    :'Откройте две вкладки, создайте по аккаунту в каждой и опубликуйте анкеты.';
+  el('demo-user').hidden=el('login').hidden=!data.demo;
+  return data.social;
+});
+let social=false,feed=[],profileLoaded=false,profileVisible=false;
+const fieldLabels={displayName:'имя',gender:'пол',city:'город',bio:'описание',interests:'интересы',goals:'цели',photos:'фото',birthDate:'дата рождения'};
+const photoList=()=>el('photos').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+function preview(){
+  el('preview').replaceChildren();
+  for(const url of photoList().slice(0,6)){
+    if(!/^\/images\/[a-zA-Z0-9._-]+$/.test(url)&&!/^https:\/\//i.test(url))continue;
+    const image=document.createElement('img');image.alt='Фото';image.referrerPolicy='no-referrer';image.src=url;
+    el('preview').append(image);
+  }
+}
+function showProfile(mine){
+  for(const key of ['displayName','gender','city','bio','interests','goals','photos']){
+    const value=mine.card[key];el(key).value=Array.isArray(value)?value.join(key==='photos'?'\n':', '):value??'';
+  }
+  if(mine.card.avatarUrl&&!mine.card.photos.length)el('photos').value=mine.card.avatarUrl;
+  preview();
+  profileVisible=mine.visible;
+  el('profile-title').textContent=mine.onboardingCompleted?'Моя анкета':'2 из 2 · Заполните анкету';
+  el('profile-state').textContent=mine.visible?'Анкета опубликована.':mine.onboardingCompleted?
+    'Анкета заполнена и скрыта.':'До публикации осталось заполнить — '+mine.missingFields.map(k=>fieldLabels[k]??k).join(', ')+'.';
+  el('profile-panel').open=!mine.visible;
+  el('publish').textContent=mine.visible?'Сохранить изменения':'Опубликовать анкету';
+  el('save-profile').textContent=mine.visible?'Сохранить и скрыть':'Сохранить черновик';
+  el('match-tip').hidden=!mine.visible;
+  el('social').hidden=false;
+  profileLoaded=true;
+}
+function closeDialog(){
+  active=null;pending=null;messages.clear();peerRead=0;historyThrough=null;el('messages').replaceChildren();
+  el('title').textContent='Выберите диалог';el('body').value='';
+  el('send').disabled=true;el('body').disabled=true;el('end-actions').hidden=true;
+}
+function showCard(){
+  const profile=feed.find(p=>p.id===el('peer').value);
+  const url=profile?.avatarUrl||profile?.photos[0];
+  el('portrait').hidden=!url;
+  if(url)el('portrait').src=url;else el('portrait').removeAttribute('src');
+  el('card').textContent=profile ? [profile.age,profile.gender,profile.city,profile.bio,profile.interests.join(', '),profile.goals.join(', ')].filter(Boolean).join(' · ') :
+    'Анкет пока нет. Обновите список после регистрации собеседника.';
+  for(const id of ['like','pass'])el(id).disabled=!profile;
+}
+async function loadSocial(){
+  if(!social)return;
+  if(!profileLoaded){
+    showProfile(await command('profiles.me'));
+  }
+  const previous=el('peer').value;
+  feed=profileVisible?await command('matching.feed',{limit:100}):[];
+  el('workspace').hidden=!profileVisible&&!conversations.length;
+  el('votes').hidden=!profileVisible;el('peer').disabled=!profileVisible;
+  el('peer').replaceChildren();
+  for(const p of feed){
+    const option=document.createElement('option');
+    option.value=p.id;option.textContent=p.displayName+' (@'+p.username+')';el('peer').append(option);
+  }
+  if(feed.some(p=>p.id===previous))el('peer').value=previous;
+  showCard();
+  const state=await command('matching.likes');
+  const matches=await command('matching.list');
+  users=[me,...feed.map(p=>({id:p.id,alias:p.displayName})),...matches.map(m=>({id:m.peerId,alias:m.displayName}))];
+  drawDialogs();
+  el('restore').replaceChildren();
+  for(const [ids,action,label] of [[state.blockedUserIds,'unblock','Разблокировать'],[state.passedUserIds,'like','Поставить лайк']]){
+    for(const id of ids){
+      const button=document.createElement('button');button.className='secondary';
+      button.textContent=label+' · '+(state.savedNames[id]||name(id));button.onclick=()=>act(action,id);el('restore').append(button);
+    }
+  }
+}
+el('peer').onchange=showCard;
+function profileBusy(busy){
+  for(const input of el('profile-form').elements)input.disabled=busy;
+}
+el('photos').onchange=preview;
+el('photo-file').onchange=async()=>{
+  const files=[...el('photo-file').files],photos=photoList(),version=loginVersion;
+  el('profile-error').textContent='';profileBusy(true);
+  try{
+    if(photos.length+files.length>6)throw new Error('В анкете может быть до шести фото.');
+    for(const file of files){
+      const data=new FormData();data.append('file',file);
+      const result=await api('/api/media/upload','POST',data);
+      if(version!==loginVersion)return;
+      photos.push(result.url);el('photos').value=photos.join('\n');preview();
+    }
+  }catch(e){if(version===loginVersion)el('profile-error').textContent=e.message;}
+  finally{if(version===loginVersion){el('photo-file').value='';profileBusy(false);}}
+};
+async function saveProfile(visible){
+  const values={visible,photos:photoList()},version=loginVersion;
+  for(const key of ['displayName','city','bio','gender'])values[key]=el(key).value.trim();
+  for(const key of ['interests','goals'])values[key]=el(key).value.split(',').map(x=>x.trim()).filter(Boolean);
+  values.avatarUrl=values.photos[0]??null;
+  clearError();el('profile-error').textContent='';
+  const missing=Object.keys(values).filter(key=>fieldLabels[key]&&!values[key].length);
+  if(visible&&missing.length){
+    el('profile-error').textContent='Заполните поля для публикации — '+missing.map(k=>fieldLabels[k]).join(', ')+'.';
+    el(missing[0]).focus();return;
+  }
+  profileBusy(true);
+  try{
+    const mine=await command('profiles.update',values);
+    if(version!==loginVersion)return;
+    showProfile(mine);status(mine.visible?'Анкета опубликована':'Анкета сохранена и скрыта');
+    await loadSocial();
+  }catch(e){if(version===loginVersion){el('profile-error').textContent=e.message;fail(e);}}
+  finally{if(version===loginVersion)profileBusy(false);}
+}
+el('profile-form').onsubmit=e=>{e.preventDefault();saveProfile(true);};
+el('save-profile').onclick=()=>saveProfile(false);
+async function act(action,peerId){
+  clearError();
+  try{
+    const result=await command('matching.'+action,{peerId});
+    status(result.isMatch?'Взаимный лайк! Диалог открыт.':action==='like'?'Лайк отправлен. Ждём взаимности.':'Готово');
+    await loadSocial();await loadDialogs();
+    const c=conversations.find(x=>x.id===result.conversationId);
+    if(c)await select(c);
+  }catch(error){fail(error);}
+}
+for(const action of ['like','pass'])el(action).onclick=()=>act(action,el('peer').value);
+for(const action of ['unmatch','block'])el(action).onclick=()=>active&&act(action,peer(active));
+function drawDialogs(){
+  el('dialogs').replaceChildren();
+  for(const c of conversations){const button=document.createElement('button');button.type='button';button.textContent=name(peer(c));
+    button.classList.toggle('active',active?.id===c.id);button.onclick=()=>select(c).catch(fail);el('dialogs').append(button);}
+}
+function drawMessages(){
+  const list=el('messages'),nearBottom=list.scrollHeight-list.scrollTop-list.clientHeight<80;list.replaceChildren();
+  for(const message of [...messages.values()].sort((a,b)=>a.sequence-b.sequence)){
+    const row=document.createElement('div');row.className='message'+(message.senderId===me.id?' mine':'');
+    const text=document.createElement('span');text.textContent=message.body;
+    const meta=document.createElement('span');meta.className='meta';meta.textContent=name(message.senderId)+' · '+new Date(message.createdAt).toLocaleTimeString()+' · #'+message.sequence;
+    if(message.senderId===me.id&&message.sequence<=peerRead)meta.textContent+=' · Прочитано';
+    row.append(text,meta);list.append(row);
+  }
+  if(nearBottom)list.scrollTop=list.scrollHeight;
+}
+async function markRead(){
+  if(!active||document.visibilityState!=='visible'||!messages.size)return;
+  const last=Math.max(...[...messages.values()].map(m=>m.sequence));
+  await command('chat.read',{conversationId:active.id,sequence:last});
+}
+async function loadDialogs(){
+  conversations=await command('chat.list');
+  if(active&&!conversations.some(c=>c.id===active.id))closeDialog();
+  el('workspace').hidden=social&&!profileVisible&&!conversations.length;
+  drawDialogs();
+}
+async function loadHistory(){
+  if(!active)return;
+  const id=active.id;
+  let after=historyThrough;
+  do{
+    const list=await command('chat.history',{conversationId:id,after,limit:50});
+    if(active?.id!==id)return;
+    for(const message of list)messages.set(message.id,message);
+    if(list.length)historyThrough=Math.max(historyThrough||0,...list.map(m=>m.sequence));
+    if(after===null||list.length<50)break;
+    after=list.at(-1).sequence;
+  }while(true);
+  const reads=await command('chat.reads',{conversationId:id});
+  if(active?.id!==id)return;
+  peerRead=Math.max(peerRead,reads.find(r=>r.userId===peer(active))?.sequence||0);
+  drawMessages();el('messages').scrollTop=el('messages').scrollHeight;await markRead();
+}
+async function select(c){
+  el('end-actions').hidden=!social;
+  clearError();active=c;messages.clear();peerRead=0;historyThrough=null;el('messages').replaceChildren();el('title').textContent='Диалог с '+name(peer(c));
+  el('body').disabled=false;el('send').disabled=false;drawDialogs();await loadHistory();
+}
+let socket,refreshToken,renewTimer,retryTimer,retries=0;
+const waiting=new Map();
+function rejectRequests(){
+  for(const item of waiting.values())item.reject(new Error('Связь прервалась. Повторите отправку после подключения.'));
+  waiting.clear();
+}
+function command(type,payload={}){
+  return new Promise((resolve,reject)=>{
+    if(socket?.readyState!==WebSocket.OPEN)return reject(new Error('Нет соединения с сервером.'));
+    const requestId=crypto.randomUUID();
+    const timer=setTimeout(()=>{waiting.delete(requestId);reject(new Error('Истекло время ожидания ответа.'));},15000);
+    waiting.set(requestId,{resolve:value=>{clearTimeout(timer);resolve(value);},reject:error=>{clearTimeout(timer);reject(error);}});
+    socket.send(JSON.stringify({type,requestId,payload}));
+  });
+}
+function reset(){
+  profileLoaded=false;feed=[];users=[];closeDialog();
+  profileVisible=false;el('profile-form').reset();profileBusy(false);
+  el('profile-error').textContent=el('astro').textContent='';el('preview').replaceChildren();
+  el('portrait').removeAttribute('src');el('auth-form').hidden=false;
+  el('restore').replaceChildren();el('card').textContent='';
+  el('social').hidden=true;el('votes').hidden=true;el('workspace').hidden=true;
+  ++loginVersion;clearTimeout(renewTimer);clearTimeout(retryTimer);retries=0;
+  const old=socket;socket=null;old?.close();rejectRequests();
+  token='';refreshToken=null;me=null;active=null;pending=null;messages.clear();peerRead=0;historyThrough=null;conversations=[];
+  for(const id of ['dialogs','messages','peer'])el(id).replaceChildren();
+  for(const id of ['peer','create','refresh','send','body','logout'])el(id).disabled=true;
+  el('title').textContent='Выберите диалог';el('body').value='';
+}
+async function setSession(login,version){
+  if(version!==loginVersion)return;
+  token=login.accessToken;refreshToken=login.refreshToken;
+  me={id:login.user.id,alias:login.user.alias||login.user.username};
+  el('logout').disabled=false;el('auth-form').hidden=true;
+  const chart=login.user.natalChart;
+  el('astro').textContent=chart?'Солнце · '+chart.sunSign+'   Луна · '+(chart.moonSign||'—')+
+    '   Асцендент · '+(chart.ascendantSign||'—')+(chart.approximate?' (приблизительно)':''):'';
+  clearTimeout(renewTimer);
+  if(refreshToken)renewTimer=setTimeout(async()=>{
+    try{
+      const data=await api('/auth/refresh','POST',{refreshToken});
+      if(version!==loginVersion)return;
+      const previous=socket;socket=null;previous?.close();rejectRequests();clearTimeout(retryTimer);
+      await setSession(data,version);
+    }catch(error){if(version===loginVersion){reset();fail(error);status('Войдите заново.');}}
+  },Math.max(1000,Date.parse(login.expiresAt)-Date.now()-20000));
+  await loadUsers();
+  if(version===loginVersion)openSocket(version);
+}
+async function loadUsers(){
+  const version=loginVersion;
+  social=await socialReady;
+  if(version!==loginVersion)return;
+  el('create').hidden=social;
+  if(social)return;
+  const list=await api('/api/chat-local/users');
+  if(version!==loginVersion)return;
+  users=list;
+  const previous=el('peer').value;
+  el('peer').replaceChildren();
+  for(const u of users.filter(u=>u.id!==me.id)){
+    const option=document.createElement('option');option.value=u.id;option.textContent=u.alias;el('peer').append(option);
+  }
+  if(users.some(u=>u.id===previous))el('peer').value=previous;
+}
+function openSocket(version){
+  if(version!==loginVersion)return;
+  const url=new URL('/ws',location.href);
+  url.protocol=location.protocol==='https:'?'wss:':'ws:';
+  url.searchParams.set('access_token',token);
+  const ws=socket=new WebSocket(url);
+  ws.onopen=async()=>{
+    if(socket!==ws)return;
+    retries=0;clearError();status('В сети · '+me.alias+' · WebSocket');
+    for(const id of ['peer','create','refresh'])el(id).disabled=false;
+    try{await loadSocial();el('votes').hidden=!social||!profileVisible;await loadDialogs();await loadHistory();}catch(error){if(socket===ws)fail(error);}
+  };
+  ws.onmessage=async e=>{
+    if(socket!==ws)return;
+    const frame=JSON.parse(e.data);
+    if(frame.requestId){
+      const item=waiting.get(frame.requestId);if(!item)return;
+      waiting.delete(frame.requestId);
+      if(frame.type==='error')item.reject(new Error(frame.status+' '+frame.detail));
+      else item.resolve(frame.payload);
+    }else if(frame.type==='matching.created'||frame.type==='matching.ended'){
+      if(frame.type==='matching.ended'&&active&&peer(active)===frame.payload.peerId)closeDialog();
+      status(frame.type==='matching.created'?'Взаимный лайк! Выберите диалог.':'Мэтч завершён.');
+      try{await loadDialogs();await loadSocial();}catch(error){if(socket===ws)fail(error);}
+    }else if(frame.type==='chat.read'){
+      const read=frame.payload;
+      if(active?.id===read.conversationId&&peer(active)===read.userId){
+        peerRead=Math.max(peerRead,read.sequence);drawMessages();
+      }
+    }else if(frame.type==='chat.message.sent'){
+      const message=frame.payload.message;
+      try{
+        if(active?.id===message.conversationId){
+          messages.set(message.id,message);
+          if(historyThrough!==null&&message.sequence>historyThrough+1)await loadHistory();
+          else{
+            if(message.sequence===(historyThrough??0)+1)historyThrough=message.sequence;
+            drawMessages();await markRead();
+          }
+        }
+        await loadDialogs();
+      }catch(error){if(socket===ws)fail(error);}
+    }
+  };
+  ws.onclose=()=>{
+    if(socket!==ws)return;
+    rejectRequests();
+    if(++retries>5){status('Соединение закрыто. Войдите заново.');return;}
+    status('Восстанавливаем соединение…');
+    retryTimer=setTimeout(()=>openSocket(version),Math.min(8000,500*2**retries));
+  };
+}
+async function connect(authenticate){
+  clearError();
+  const previous=refreshToken;
+  reset();const version=loginVersion;
+  for(const id of ['login','password-login','register'])el(id).disabled=true;
+  try{
+    if(previous)await api('/auth/logout','POST',{refreshToken:previous});
+    const login=await authenticate();el('password').value='';
+    el('auth-form').reset();authMode(false);
+    await setSession(login,version);
+  }catch(error){if(version===loginVersion){fail(error);status('Не удалось подключиться.');}}
+  finally{for(const id of ['login','password-login','register'])el(id).disabled=false;}
+}
+el('logout').onclick=async()=>{
+  const previous=refreshToken;
+  reset();clearError();status('Вы вышли из чата.');
+  if(previous)try{await api('/auth/logout','POST',{refreshToken:previous});}catch(error){fail(error);}
+};
+el('login').onclick=()=>connect(()=>api('/api/chat-local/token','POST',{alias:el('user').value}));
+function authMode(register){
+  clearError();
+  el('auth-title').textContent=register?'1 из 2 · Регистрация':'Вход';
+  el('login-label').textContent=register?'Логин':'Логин или почта';
+  el('username').maxLength=register?32:254;
+  el('password').minLength=register?8:1;
+  el('password').autocomplete=register?'new-password':'current-password';
+  el('password-login').textContent=register?'Создать аккаунт':'Войти';
+  el('register').textContent=register?'Уже есть аккаунт':'Зарегистрироваться';
+  el('registration').hidden=!register;
+  const cutoff=new Date();
+  const day=cutoff.getUTCDate();
+  cutoff.setUTCFullYear(cutoff.getUTCFullYear()-18);
+  if(cutoff.getUTCDate()!==day)cutoff.setUTCDate(0);
+  el('birthDate').max=cutoff.toISOString().slice(0,10);
+  for(const input of el('registration').querySelectorAll('input'))input.disabled=!register;
+}
+el('register').onclick=()=>authMode(el('registration').hidden);
+el('auth-form').onsubmit=e=>{
+  e.preventDefault();
+  const credentials={username:el('username').value,password:el('password').value};
+  const register=!el('registration').hidden;
+  if(register){
+    for(const key of ['email','birthDate','birthTime','birthCity'])credentials[key]=el(key).value||null;
+    for(const key of ['birthLatitude','birthLongitude','birthUtcOffsetMinutes'])
+      credentials[key]=el(key).value===''?null:el(key).valueAsNumber;
+  }
+  connect(()=>api(register?'/auth/register':'/auth/login','POST',credentials));
+};
+el('create').onclick=async()=>{
+  clearError();try{const c=await command('chat.create',{peerId:el('peer').value});await loadDialogs();await select(c);}catch(error){fail(error);}
+};
+el('refresh').onclick=async()=>{clearError();try{await loadUsers();await loadSocial();await loadDialogs();await loadHistory();}catch(error){fail(error);}};
+el('compose').onsubmit=async event=>{
+  event.preventDefault();if(sending||!active)return;const body=el('body').value;if(!body.trim())return;
+  if(!pending||pending.body!==body||pending.conversationId!==active.id)pending={body,clientMessageId:crypto.randomUUID(),conversationId:active.id};
+  sending=true;el('send').disabled=true;clearError();
+  try{const message=await command('chat.send',pending);
+    if(active?.id===message.conversationId){messages.set(message.id,message);drawMessages();}
+    if(el('body').value===body)el('body').value='';pending=null;
+  }catch(error){fail(error);}finally{sending=false;el('send').disabled=!active;}
+};
+document.addEventListener('visibilitychange',()=>{if(me&&socket?.readyState===WebSocket.OPEN)markRead().catch(fail);});
+socialReady.then(()=>status('PostgreSQL готова. Войдите или зарегистрируйтесь.')).catch(fail);
+</script>
+</body>
+</html>

@@ -4,9 +4,45 @@
   </Folder>
   <Folder Name="/src/Modules/" />
   <Folder Name="/src/Modules/Auth/">
-    <Project Path="src/Modules/Auth/Auth.Application/Auth.Application.csproj" />
-    <Project Path="src/Modules/Auth/Auth.Contracts/Auth.Contracts.csproj" />
     <Project Path="src/Modules/Auth/Auth.Domain/Auth.Domain.csproj" />
+    <Project Path="src/Modules/Auth/Auth.Contracts/Auth.Contracts.csproj" />
+    <Project Path="src/Modules/Auth/Auth.Application/Auth.Application.csproj" />
     <Project Path="src/Modules/Auth/Auth.Infrastructure/Auth.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Chat/">
+    <Project Path="src/Modules/Chat/Chat.Domain/Chat.Domain.csproj" />
+    <Project Path="src/Modules/Chat/Chat.Contracts/Chat.Contracts.csproj" />
+    <Project Path="src/Modules/Chat/Chat.Application/Chat.Application.csproj" />
+    <Project Path="src/Modules/Chat/Chat.Infrastructure/Chat.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Profiles/">
+    <Project Path="src/Modules/Profiles/Profiles.Contracts/Profiles.Contracts.csproj" />
+    <Project Path="src/Modules/Profiles/Profiles.Domain/Profiles.Domain.csproj" />
+    <Project Path="src/Modules/Profiles/Profiles.Application/Profiles.Application.csproj" />
+    <Project Path="src/Modules/Profiles/Profiles.Infrastructure/Profiles.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Matching/">
+    <Project Path="src/Modules/Matching/Matching.Contracts/Matching.Contracts.csproj" />
+    <Project Path="src/Modules/Matching/Matching.Domain/Matching.Domain.csproj" />
+    <Project Path="src/Modules/Matching/Matching.Application/Matching.Application.csproj" />
+    <Project Path="src/Modules/Matching/Matching.Infrastructure/Matching.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Scrapper/">
+    <Project Path="src/Modules/Scrapper/Scrapper.Contracts/Scrapper.Contracts.csproj" />
+    <Project Path="src/Modules/Scrapper/Scrapper.Domain/Scrapper.Domain.csproj" />
+    <Project Path="src/Modules/Scrapper/Scrapper.Application/Scrapper.Application.csproj" />
+    <Project Path="src/Modules/Scrapper/Scrapper.Infrastructure/Scrapper.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Tarot/">
+    <Project Path="src/Modules/Tarot/Tarot.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Recommendations/">
+    <Project Path="src/Modules/Recommendations/Recommendations.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Media/">
+    <Project Path="src/Modules/Media/Media.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/LocalLauncher/LocalLauncher.csproj" />
   </Folder>
 </Solution>

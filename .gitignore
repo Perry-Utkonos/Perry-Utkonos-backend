@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+src/Perry.Api/media/
+.vs/
+TestResults/
+*.user
+*.suo
+.env
