@@ -4,9 +4,11 @@ using Perry.Api.Compatibility;
 using Perry.Api.Gateway;
 using Perry.Api.Auth;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using Perry.Api.BackgroundServices;
 using Chat.Infrastructure;
+using Auth.Infrastructure;
 using Recommendations.Application;
 using Recommendations.Infrastructure;
 using Scrapper.Infrastructure;
@@ -23,7 +25,9 @@ if (localChatEnabled)
         .AddEnvironmentVariables().AddCommandLine(args);
 }
 
-builder.WebHost.UseUrls("http://localhost:7000");
+if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")) &&
+    string.IsNullOrWhiteSpace(builder.Configuration["Urls"]))
+    builder.WebHost.UseUrls("http://localhost:7000");
 
 builder.Services.AddControllers();
 
@@ -120,6 +124,19 @@ if (authEnabled)
     app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
+app.MapGet("/api/health", async (IServiceProvider services, CancellationToken ct) =>
+{
+    try
+    {
+        var db = services.GetService<ChatDbContext>();
+        if (db is not null) await db.Database.ExecuteSqlRawAsync("SELECT 1", ct);
+        return Results.Ok(new { status = "ok" });
+    }
+    catch (Exception) when (!ct.IsCancellationRequested)
+    {
+        return Results.Problem(statusCode: 503, detail: "PostgreSQL unavailable");
+    }
+}).AllowAnonymous();
 app.MapCompatibilityModule();
 if (authEnabled)
     app.MapAuthModule();
@@ -162,4 +179,21 @@ if (social)
         await app.InitializeSocial();
 
 }
+
+if (builder.Configuration.GetValue<bool>("Database:ApplySchema"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    if (authEnabled)
+        await AuthInfrastructureExtensions.InitializeLocalSchema(
+            scope.ServiceProvider.GetRequiredService<AuthDbContext>(), app.Lifetime.ApplicationStopping);
+    if (chatEnabled)
+        await scope.ServiceProvider.GetRequiredService<ChatDbContext>().InitializeLocalSchema(app.Lifetime.ApplicationStopping);
+    if (scrapperEnabled)
+        await scope.ServiceProvider.GetRequiredService<HoroscopeDb>().InitializeSchema(app.Lifetime.ApplicationStopping);
+    if (recommendationsEnabled)
+        await scope.ServiceProvider.GetRequiredService<RecommendationsDb>().InitializeSchema(app.Lifetime.ApplicationStopping);
+    if (social)
+        await app.InitializeSocial();
+}
+
 app.Run();

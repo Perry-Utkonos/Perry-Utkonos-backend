@@ -8,6 +8,7 @@ using Recommendations.Application;
 using Recommendations.Contracts;
 using Tarot.Contracts;
 using Perry.Api.Social;
+using Perry.Api.Compatibility;
 using MediatR;
 
 namespace Perry.Api.Gateway;
@@ -103,6 +104,11 @@ internal static class WsRouter
                 case "compatibility.calculate":
                     var compatibility = Payload<CompatibilityRequest>();
                     payload = await sender.Send(new CalculateCompatibility(compatibility.A, compatibility.B), ct);
+                    break;
+                case "compatibility.peer":
+                    var peerForCompatibility = Payload<Peer>().PeerId;
+                    payload = await scope.ServiceProvider.GetRequiredService<CompatibilityPeerCalculator>()
+                        .Calculate(actor, peerForCompatibility, ct);
                     break;
                 case "recommendations.daily":
                     if (scope.ServiceProvider.GetService<IRecommendationStore>() is null)

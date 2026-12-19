@@ -8,7 +8,7 @@
 | --- | --- |
 | profiles.me | {} |
 | profiles.get | peerId |
-| profiles.update | Поля для частичного обновления |
+| profiles.update | Поля для частичного обновления, включая birthDate, birthTime и birthCity |
 
 Владелец получает card, visible и приватные birthDate, birthTime, birthCity. В карточке доступны id, username, displayName, age, city, bio, interests, goals, sign, gender, avatarUrl и photos. Включённая видимость разрешает показ в ленте. Скрытие не разрывает действующие мэтчи.
 

@@ -35,7 +35,8 @@ internal static class WsGateway
         }
         var request = http.Request;
         if (request.Headers.TryGetValue("Origin", out var origin) &&
-            !string.Equals(origin, $"{request.Scheme}://{request.Host}", StringComparison.OrdinalIgnoreCase))
+            (!Uri.TryCreate(origin.ToString(), UriKind.Absolute, out var originUri) ||
+             !string.Equals(originUri.Authority, request.Host.Value, StringComparison.OrdinalIgnoreCase)))
         {
             http.Response.StatusCode = 403;
             return;

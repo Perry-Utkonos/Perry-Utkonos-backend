@@ -1,4 +1,5 @@
 using Auth.Contracts;
+using System.Globalization;
 using System.Text.Json;
 using MediatR;
 using Profiles.Contracts;
@@ -56,6 +57,27 @@ public sealed class ProfileHandlers(IProfileStore store, IProfileAccess access) 
         return items.Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
+    private static DateOnly? DateField(JsonElement field, DateOnly? previous)
+    {
+        if (field.ValueKind == JsonValueKind.Undefined) return previous;
+        if (field.ValueKind == JsonValueKind.Null) return null;
+        if (field.ValueKind != JsonValueKind.String ||
+            !DateOnly.TryParseExact(field.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ||
+            date > DateOnly.FromDateTime(DateTime.UtcNow))
+            throw new ProfileException(400, "Проверьте дату рождения (YYYY-MM-DD, не в будущем).");
+        return date;
+    }
+
+    private static TimeOnly? TimeField(JsonElement field, TimeOnly? previous)
+    {
+        if (field.ValueKind == JsonValueKind.Undefined) return previous;
+        if (field.ValueKind == JsonValueKind.Null) return null;
+        if (field.ValueKind != JsonValueKind.String ||
+            !TimeOnly.TryParseExact(field.GetString(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+            throw new ProfileException(400, "Проверьте время рождения (HH:mm).");
+        return time;
+    }
+
     private static bool ValidPhoto(string? value) =>
         !string.IsNullOrWhiteSpace(value) && value.Length <= 1024 && !value.Any(char.IsControl) &&
         !value.Contains('\\') && (value.StartsWith("/images/", StringComparison.Ordinal) && !value.Contains("..") ||
@@ -91,6 +113,14 @@ public sealed class ProfileHandlers(IProfileStore store, IProfileAccess access) 
         if (p.AvatarUrl != null && !ValidPhoto(p.AvatarUrl)) throw new ProfileException(400, "Проверьте ссылку на аватар.");
         p.Gender = Field(change.Gender, p.Gender, 40);
         p.Sign = Field(change.Sign, p.Sign, 40);
+        var birthDate = DateField(change.BirthDate, p.BirthDate);
+        var birthTime = TimeField(change.BirthTime, p.BirthTime);
+        var birthCity = Field(change.BirthCity, p.BirthCity, 120);
+        if (birthTime.HasValue && !birthDate.HasValue)
+            throw new ProfileException(400, "Укажите дату рождения вместе со временем.");
+        p.BirthDate = birthDate;
+        p.BirthTime = birthTime;
+        p.BirthCity = string.IsNullOrWhiteSpace(birthCity) ? null : birthCity;
         p.Interests = Tags(change.Interests ?? p.Interests);
         p.Goals = Tags(change.Goals ?? p.Goals);
         p.DisplayName = name;
