@@ -5,7 +5,8 @@ namespace Profiles.Contracts;
 
 public sealed record ProfileCard(Guid Id, string Username, string DisplayName, string Bio, string City, string[] Photos,
     string? AvatarUrl, string[] Interests, string[] Goals, string? Sign, string? Gender, int? Age);
-public sealed record MyProfile(ProfileCard Card, bool Visible, DateOnly? BirthDate, TimeOnly? BirthTime, string? BirthCity);
+public sealed record MyProfile(ProfileCard Card, bool Visible, DateOnly? BirthDate, TimeOnly? BirthTime, string? BirthCity,
+    bool OnboardingCompleted, string[] MissingFields);
 public sealed record ProfileChanges(string? DisplayName, string? Bio, string? City, string[]? Photos, bool? Visible,
     string[]? Interests = null, string[]? Goals = null, JsonElement AvatarUrl = default,
     JsonElement Sign = default, JsonElement Gender = default);

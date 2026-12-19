@@ -22,6 +22,8 @@ ALTER TABLE identity."Users" ADD COLUMN IF NOT EXISTS "NormalizedUsername" varch
 UPDATE identity."Users" SET "NormalizedUsername" = upper("Username") WHERE "NormalizedUsername" IS NULL;
 ALTER TABLE identity."Users" ALTER COLUMN "NormalizedUsername" SET NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS "IX_Users_NormalizedUsername" ON identity."Users" ("NormalizedUsername");
+ALTER TABLE identity."Users" ADD COLUMN IF NOT EXISTS "Email" varchar(254);
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_Users_Email" ON identity."Users" ("Email");
 ALTER TABLE identity."Users" ADD COLUMN IF NOT EXISTS "BirthDate" date;
 ALTER TABLE identity."Users" ADD COLUMN IF NOT EXISTS "BirthTime" time;
 ALTER TABLE identity."Users" ADD COLUMN IF NOT EXISTS "BirthCity" varchar(120);

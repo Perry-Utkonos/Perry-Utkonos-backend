@@ -19,7 +19,7 @@ internal sealed class AuthSessions(AuthDbContext db, IUserRepository users, IAut
         if (register)
         {
             if (!await users.TryCreate(user, ct))
-                throw new AuthException(409, "Это имя пользователя уже занято.");
+                throw new AuthException(409, "Логин или электронная почта уже заняты.");
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO identity."RegistrationOutbox" ("UserId") VALUES ({user.Id})
                 """, ct);
@@ -99,7 +99,7 @@ internal sealed class AuthSessions(AuthDbContext db, IUserRepository users, IAut
             """, ct);
         var jwt = issuer.Issue(user.Id, user.Username, session.Id, session.ExpiresAt);
         return new AuthResult(jwt.AccessToken, jwt.ExpiresAt,
-            new AuthUser(user.Id, user.Username, user.ZodiacSign, ParseNatalChart(user.NatalChart)),
+            new AuthUser(user.Id, user.Username, user.ZodiacSign, ParseNatalChart(user.NatalChart), user.Email),
             secret, session.ExpiresAt);
     }
 

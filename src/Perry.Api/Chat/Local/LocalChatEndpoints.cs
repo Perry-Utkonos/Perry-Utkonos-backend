@@ -15,16 +15,18 @@ internal static class LocalChatEndpoints
             throw new InvalidOperationException("ChatLocal разрешён только в Development");
         var group = app.MapGroup("/api/chat-local").WithTags("ChatLocal");
         group.AddEndpointFilter(new LoopbackOnlyFilter());
-        if (!shared)
+        var auth = app.Configuration.GetValue<bool>("Auth:Enabled");
+        var demo = !shared && (!auth || app.Configuration.GetValue<bool>("Chat:Local:DemoUsers"));
+        if (!shared && !app.Configuration.GetValue<bool>("Social:Enabled"))
         {
-            if (!app.Configuration.GetValue<bool>("Social:Enabled"))
-            {
-                if (app.Configuration.GetValue<bool>("Auth:Enabled"))
-                    group.MapGet("/users", async (IUserRepository users, CancellationToken ct) =>
-                        Results.Ok((await users.List(100, ct)).Select(user => new LocalChatUser(user.Username, user.Id))));
-                else
-                    group.MapGet("/users", () => Results.Ok(LocalChatUsers.All));
-            }
+            if (auth)
+                group.MapGet("/users", async (IUserRepository users, CancellationToken ct) =>
+                    Results.Ok((await users.List(100, ct)).Select(user => new LocalChatUser(user.Username, user.Id))));
+            else
+                group.MapGet("/users", () => Results.Ok(LocalChatUsers.All));
+        }
+        if (demo)
+        {
             group.MapPost("/token", (LocalLoginRequest request, LocalChatTokens tokens) =>
             {
                 var user = LocalChatUsers.All.FirstOrDefault(x => string.Equals(x.Alias, request.Alias, StringComparison.OrdinalIgnoreCase));
@@ -37,7 +39,7 @@ internal static class LocalChatEndpoints
             {
                 // Querying also verifies that the schema has been initialized.
                 await db.Conversations.AsNoTracking().AnyAsync(ct);
-                return Results.Ok(new { status = "ready", shared, social = app.Configuration.GetValue<bool>("Social:Enabled") });
+                return Results.Ok(new { status = "ready", shared, demo, social = app.Configuration.GetValue<bool>("Social:Enabled") });
             }
             catch (Exception) when (!ct.IsCancellationRequested)
             {

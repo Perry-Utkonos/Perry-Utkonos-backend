@@ -12,15 +12,13 @@ CREATE TABLE IF NOT EXISTS profiles."Profiles" (
     "Bio" varchar(500) NOT NULL DEFAULT '',
     "City" varchar(120) NOT NULL DEFAULT '',
     "Photos" text[] NOT NULL DEFAULT ARRAY[]::text[],
-    "Visible" boolean NOT NULL DEFAULT true,
+    "Visible" boolean NOT NULL DEFAULT false,
     "BirthDate" date,
     "BirthTime" time,
     "BirthCity" varchar(120),
     "UpdatedAt" timestamptz NOT NULL DEFAULT now()
 );
 
--- Existing accounts and local fixtures predate the registration event.
-INSERT INTO profiles."Profiles" ("UserId","Username","DisplayName","Sign","BirthDate","BirthTime","BirthCity")
-SELECT "Id","Username","Username",NULLIF("ZodiacSign",''),"BirthDate","BirthTime","BirthCity" FROM identity."Users"
-ON CONFLICT ("UserId") DO NOTHING;
+ALTER TABLE profiles."Profiles" ALTER COLUMN "Visible" SET DEFAULT false;
+ALTER TABLE profiles."Profiles" ADD COLUMN IF NOT EXISTS "OnboardingCompleted" boolean NOT NULL DEFAULT false;
 COMMIT;

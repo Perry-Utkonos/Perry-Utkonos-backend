@@ -5,6 +5,7 @@ namespace Auth.Application;
 public interface IUserRepository
 {
     Task<User?> FindByUsername(string normalizedUsername, CancellationToken ct);
+    Task<User?> FindByEmail(string email, CancellationToken ct);
     Task<User?> FindById(Guid id, CancellationToken ct);
     Task<bool> TryCreate(User user, CancellationToken ct);
     Task<IReadOnlyList<User>> List(int limit, CancellationToken ct);

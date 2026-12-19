@@ -9,15 +9,18 @@ internal sealed class UserRepository(AuthDbContext db) : IUserRepository
     public Task<User?> FindByUsername(string normalizedUsername, CancellationToken ct) =>
         db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.NormalizedUsername == normalizedUsername, ct);
 
+    public Task<User?> FindByEmail(string email, CancellationToken ct) =>
+        db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Email == email, ct);
+
     public Task<User?> FindById(Guid id, CancellationToken ct) =>
         db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
 
-    // A duplicate name is an expected conflict, not a failed EF save operation.
+    // A duplicate username or email is an expected conflict, not a failed EF save operation.
     public async Task<bool> TryCreate(User user, CancellationToken ct) =>
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO identity."Users" ("Id", "Username", "NormalizedUsername", "PasswordHash", "ZodiacSign",
+            INSERT INTO identity."Users" ("Id", "Username", "NormalizedUsername", "Email", "PasswordHash", "ZodiacSign",
                 "BirthDate", "BirthTime", "BirthCity", "BirthLatitude", "BirthLongitude", "BirthUtcOffsetMinutes", "NatalChart", "CreatedAt")
-            VALUES ({user.Id}, {user.Username}, {user.NormalizedUsername}, {user.PasswordHash}, {user.ZodiacSign},
+            VALUES ({user.Id}, {user.Username}, {user.NormalizedUsername}, {user.Email}, {user.PasswordHash}, {user.ZodiacSign},
                     {user.BirthDate}, {user.BirthTime}, {user.BirthCity}, {user.BirthLatitude}, {user.BirthLongitude},
                     {user.BirthUtcOffsetMinutes}, {user.NatalChart}, {user.CreatedAt})
             ON CONFLICT DO NOTHING

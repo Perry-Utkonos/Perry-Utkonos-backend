@@ -24,12 +24,18 @@ internal static class SharedDatabase
         {
             await db.OpenAsync();
             await using var check = new NpgsqlCommand("""
-                SELECT 1 FROM identity."Users", identity."Sessions", identity."RefreshTokens",
+                SELECT "Users"."Email", "Users"."BirthLatitude", "Users"."BirthLongitude",
+                    "Users"."BirthUtcOffsetMinutes", "Users"."NatalChart", "Profiles"."OnboardingCompleted"
+                FROM identity."Users", identity."Sessions", identity."RefreshTokens",
                     identity."RegistrationOutbox", profiles."Profiles", matching."Pairs",
                     chat."Conversations", chat."Messages", chat."Reads", chat."Outbox",
                     horoscope."DailyHoroscopes", horoscope."DailyRuns", recommendations."DailyRecommendations" LIMIT 0
                 """, db);
             await check.ExecuteNonQueryAsync();
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UndefinedColumn)
+        {
+            throw new InvalidOperationException("Обновите схемы Auth и Profiles по инструкциям в Modules/Profiles/README.md.", ex);
         }
         catch (NpgsqlException ex)
         {

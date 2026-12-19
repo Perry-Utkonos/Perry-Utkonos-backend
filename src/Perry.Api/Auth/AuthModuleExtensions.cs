@@ -40,7 +40,7 @@ public static class AuthModuleExtensions
                     }
                     var sid = context.Principal!.FindFirstValue("sid");
                     if (sid is null && environment.IsDevelopment() && configuration.GetValue<bool>("Chat:Local:Enabled")
-                        && Perry.Api.Chat.LocalChatUsers.Contains(id)) return;
+                        && configuration.GetValue<bool>("Chat:Local:DemoUsers") && Perry.Api.Chat.LocalChatUsers.Contains(id)) return;
                     if (!Guid.TryParse(sid, out var sessionId) ||
                         !await context.HttpContext.RequestServices.GetRequiredService<IAuthSessions>()
                             .IsActive(sessionId, id, context.HttpContext.RequestAborted))
@@ -102,7 +102,7 @@ public static class AuthModuleExtensions
                 return Results.Unauthorized();
             var user = await users.FindById(id, ct);
             return user is null ? Results.Unauthorized()
-                : Results.Ok(new AuthUser(user.Id, user.Username, user.ZodiacSign, ParseNatalChart(user.NatalChart)));
+                : Results.Ok(new AuthUser(user.Id, user.Username, user.ZodiacSign, ParseNatalChart(user.NatalChart), user.Email));
         }).RequireAuthorization().Produces<AuthUser>().Produces(401);
     }
 

@@ -13,7 +13,8 @@ public sealed class Profile
     public string Bio { get; set; } = "";
     public string City { get; set; } = "";
     public string[] Photos { get; set; } = [];
-    public bool Visible { get; set; } = true;
+    public bool Visible { get; set; }
+    public bool OnboardingCompleted { get; set; }
     public DateOnly? BirthDate { get; set; }
     public TimeOnly? BirthTime { get; set; }
     public string? BirthCity { get; set; }

@@ -7,6 +7,7 @@ namespace Matching.Infrastructure;
 
 public sealed class MatchingDb(DbContextOptions<MatchingDb> options) : DbContext(options), IMatchingStore
 {
+    private static DateOnly AdultCutoff => DateOnly.FromDateTime(DateTime.UtcNow).AddYears(-18);
     private DbSet<Pair> Pairs => Set<Pair>();
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -36,9 +37,9 @@ public sealed class MatchingDb(DbContextOptions<MatchingDb> options) : DbContext
             SELECT p."UserId" AS "Value" FROM profiles."Profiles" p
             LEFT JOIN matching."Pairs" m ON m."A" = LEAST({actor},p."UserId")
               AND m."B" = GREATEST({actor},p."UserId")
-            WHERE p."Visible" AND (p."BirthDate" IS NULL OR p."BirthDate" <= CURRENT_DATE - interval '18 years')
+            WHERE p."Visible" AND p."OnboardingCompleted" AND p."BirthDate" <= {AdultCutoff}
               AND EXISTS (SELECT 1 FROM profiles."Profiles" me WHERE me."UserId" = {actor}
-                  AND (me."BirthDate" IS NULL OR me."BirthDate" <= CURRENT_DATE - interval '18 years'))
+                  AND me."Visible" AND me."OnboardingCompleted" AND me."BirthDate" <= {AdultCutoff})
               AND p."UserId" <> {actor}
               AND (m."A" IS NULL OR (NOT m."BlockA" AND NOT m."BlockB"
               AND CASE WHEN m."A" = {actor} THEN m."VoteA" ELSE m."VoteB" END = 0))
@@ -56,7 +57,8 @@ public sealed class MatchingDb(DbContextOptions<MatchingDb> options) : DbContext
         var (a, b) = actor.CompareTo(peer) < 0 ? (actor, peer) : (peer, actor);
         await using var tx = await Database.BeginTransactionAsync(ct);
         var count = await Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value" FROM profiles."Profiles" WHERE "UserId" IN ({a}, {b}) AND (NOT {voting} OR ("Visible" AND ("BirthDate" IS NULL OR "BirthDate" <= CURRENT_DATE - interval '18 years')))
+            SELECT count(*)::int AS "Value" FROM profiles."Profiles" WHERE "UserId" IN ({a}, {b})
+              AND (NOT {voting} OR ("Visible" AND "OnboardingCompleted" AND "BirthDate" <= {AdultCutoff}))
             """).SingleAsync(ct);
         if (count != 2) throw new MatchingException(404, "Анкета не найдена.");
 
@@ -75,9 +77,9 @@ public sealed class MatchingDb(DbContextOptions<MatchingDb> options) : DbContext
         {
             var name = await Database.SqlQuery<string>($"""
                 SELECT "DisplayName" AS "Value" FROM profiles."Profiles" WHERE "UserId"={peer} AND "Visible"
-                  AND ("BirthDate" IS NULL OR "BirthDate" <= CURRENT_DATE - interval '18 years')
+                  AND "OnboardingCompleted" AND "BirthDate" <= {AdultCutoff}
                   AND EXISTS (SELECT 1 FROM profiles."Profiles" WHERE "UserId"={actor}
-                    AND ("BirthDate" IS NULL OR "BirthDate" <= CURRENT_DATE - interval '18 years'))
+                    AND "OnboardingCompleted" AND "BirthDate" <= {AdultCutoff})
                 """).SingleOrDefaultAsync(ct);
             if (actor == a) pair.SavedNameA = name;
             else pair.SavedNameB = name;
