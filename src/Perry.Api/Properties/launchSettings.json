@@ -19,6 +19,14 @@
         "ASPNETCORE_ENVIRONMENT": "Development"
       }
     },
+    "Shared": {
+      "commandName": "Project",
+      "applicationUrl": "http://localhost:7000",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Shared__Enabled": "true"
+      }
+    },
     "ChatLocal": {
       "commandName": "Project",
       "dotnetRunMessages": true,
@@ -26,6 +34,7 @@
       "applicationUrl": "http://localhost:7000",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
+        "Shared__Enabled": "false",
         "Chat__Enabled": "true",
         "Chat__Local__Enabled": "true",
         "ConnectionStrings__Chat": "Host=127.0.0.1;Port=55432;Database=chat_local;Username=chat_local;Password=chat_local_only"

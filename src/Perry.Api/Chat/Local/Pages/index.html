@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Локальный чат · Perry</title>
+  <title>Чат · Perry</title>
   <style>
+    [hidden]{display:none!important}
     *{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f3f5f9;color:#19253a}
     main{max-width:1000px;margin:32px auto;padding:0 20px}h1{font-size:28px;margin-bottom:4px}p{margin:4px 0 16px;color:#526079}
     .panel{background:white;border:1px solid #dce2ed;border-radius:14px;padding:18px;margin-bottom:16px}
@@ -25,8 +26,8 @@
 </head>
 <body>
 <main>
-  <h1>Локальный чат</h1>
-  <p>Зарегистрируйте двух пользователей в разных вкладках или войдите через демонстрационные аккаунты alice и bob.</p>
+  <h1 id="mode">Чат</h1>
+  <p id="hint">Проверяем подключение к базе данных…</p>
   <section class="panel">
     <form id="auth-form" class="row" style="margin-bottom:14px">
       <input id="username" aria-label="Имя пользователя" placeholder="Имя пользователя" minlength="3" maxlength="32" autocomplete="username" required>
@@ -43,8 +44,8 @@
       </div>
     </details>
     <div class="row">
-      <label for="user">Пользователь <select id="user"><option>alice</option><option>bob</option><option>charlie</option></select></label>
-      <button id="login" type="button">Демонстрационный вход</button>
+      <label hidden id="demo-user" for="user">Пользователь <select id="user"><option>alice</option><option>bob</option><option>charlie</option></select></label>
+      <button hidden id="login" type="button">Демонстрационный вход</button>
       <button id="logout" type="button" class="secondary" disabled>Выйти</button>
       <a href="/swagger" target="_blank" rel="noopener">Swagger</a>
     </div>
@@ -101,6 +102,7 @@
 const el=id=>document.getElementById(id);
 let token='',me=null,users=[],conversations=[],active=null,pending=null,sending=false,loginVersion=0;
 const messages=new Map();
+let peerRead=0,historyThrough=null;
 function status(text){el('status').textContent=text;}
 function fail(error){el('error').textContent=error.message||String(error);}
 function clearError(){el('error').textContent='';}
@@ -114,10 +116,17 @@ async function api(path,method='GET',body){
     throw new Error(response.status+' '+text+(response.status===401?' — войдите заново.':''));}
   return response.status===204?null:response.json();
 }
-const socialReady=api('/api/chat-local/health').then(data=>data.social);
+const socialReady=api('/api/chat-local/health').then(data=>{
+  el('mode').textContent=data.shared?'Чат · общая база':'Локальный чат';
+  el('hint').textContent=data.shared
+    ?'Данные сохраняются в общей базе команды. Войдите по паролю или зарегистрируйтесь.'
+    :'Зарегистрируйте двух пользователей в разных вкладках или войдите через демонстрационные аккаунты alice и bob.';
+  el('demo-user').hidden=el('login').hidden=data.shared;
+  return data.social;
+});
 let social=false,feed=[],profileLoaded=false;
 function closeDialog(){
-  active=null;pending=null;messages.clear();el('messages').replaceChildren();
+  active=null;pending=null;messages.clear();peerRead=0;historyThrough=null;el('messages').replaceChildren();
   el('title').textContent='Выберите диалог';el('body').value='';
   el('send').disabled=true;el('body').disabled=true;el('end-actions').hidden=true;
 }
@@ -190,6 +199,7 @@ function drawMessages(){
     const row=document.createElement('div');row.className='message'+(message.senderId===me.id?' mine':'');
     const text=document.createElement('span');text.textContent=message.body;
     const meta=document.createElement('span');meta.className='meta';meta.textContent=name(message.senderId)+' · '+new Date(message.createdAt).toLocaleTimeString()+' · #'+message.sequence;
+    if(message.senderId===me.id&&message.sequence<=peerRead)meta.textContent+=' · Прочитано';
     row.append(text,meta);list.append(row);
   }
   if(nearBottom)list.scrollTop=list.scrollHeight;
@@ -207,19 +217,23 @@ async function loadDialogs(){
 async function loadHistory(){
   if(!active)return;
   const id=active.id;
-  let after=messages.size ? Math.max(...[...messages.values()].map(m=>m.sequence)) : null;
+  let after=historyThrough;
   do{
     const list=await command('chat.history',{conversationId:id,after,limit:50});
     if(active?.id!==id)return;
     for(const message of list)messages.set(message.id,message);
+    if(list.length)historyThrough=Math.max(historyThrough||0,...list.map(m=>m.sequence));
     if(after===null||list.length<50)break;
     after=list.at(-1).sequence;
   }while(true);
+  const reads=await command('chat.reads',{conversationId:id});
+  if(active?.id!==id)return;
+  peerRead=Math.max(peerRead,reads.find(r=>r.userId===peer(active))?.sequence||0);
   drawMessages();el('messages').scrollTop=el('messages').scrollHeight;await markRead();
 }
 async function select(c){
   el('end-actions').hidden=!social;
-  clearError();active=c;messages.clear();el('messages').replaceChildren();el('title').textContent='Диалог с '+name(peer(c));
+  clearError();active=c;messages.clear();peerRead=0;historyThrough=null;el('messages').replaceChildren();el('title').textContent='Диалог с '+name(peer(c));
   el('body').disabled=false;el('send').disabled=false;drawDialogs();await loadHistory();
 }
 let socket,refreshToken,renewTimer,retryTimer,retries=0;
@@ -244,7 +258,7 @@ function reset(){
   el('social').hidden=true;el('votes').hidden=true;
   ++loginVersion;clearTimeout(renewTimer);clearTimeout(retryTimer);retries=0;
   const old=socket;socket=null;old?.close();rejectRequests();
-  token='';refreshToken=null;me=null;active=null;pending=null;messages.clear();conversations=[];
+  token='';refreshToken=null;me=null;active=null;pending=null;messages.clear();peerRead=0;historyThrough=null;conversations=[];
   for(const id of ['dialogs','messages','peer'])el(id).replaceChildren();
   for(const id of ['peer','create','refresh','send','body','logout'])el(id).disabled=true;
   el('title').textContent='Выберите диалог';el('body').value='';
@@ -306,11 +320,21 @@ function openSocket(version){
       if(frame.type==='matching.ended'&&active&&peer(active)===frame.payload.peerId)closeDialog();
       status(frame.type==='matching.created'?'Взаимный лайк! Выберите диалог.':'Мэтч завершён.');
       try{await loadDialogs();await loadSocial();}catch(error){if(socket===ws)fail(error);}
+    }else if(frame.type==='chat.read'){
+      const read=frame.payload;
+      if(active?.id===read.conversationId&&peer(active)===read.userId){
+        peerRead=Math.max(peerRead,read.sequence);drawMessages();
+      }
     }else if(frame.type==='chat.message.sent'){
       const message=frame.payload.message;
       try{
         if(active?.id===message.conversationId){
-          messages.set(message.id,message);drawMessages();await markRead();
+          messages.set(message.id,message);
+          if(historyThrough!==null&&message.sequence>historyThrough+1)await loadHistory();
+          else{
+            if(message.sequence===(historyThrough??0)+1)historyThrough=message.sequence;
+            drawMessages();await markRead();
+          }
         }
         await loadDialogs();
       }catch(error){if(socket===ws)fail(error);}
@@ -367,7 +391,7 @@ el('compose').onsubmit=async event=>{
   }catch(error){fail(error);}finally{sending=false;el('send').disabled=!active;}
 };
 document.addEventListener('visibilitychange',()=>{if(me&&socket?.readyState===WebSocket.OPEN)markRead().catch(fail);});
-socialReady.then(()=>status('PostgreSQL готова. Выберите пользователя и войдите.')).catch(fail);
+socialReady.then(()=>status('PostgreSQL готова. Войдите или зарегистрируйтесь.')).catch(fail);
 </script>
 </body>
 </html>

@@ -7,4 +7,8 @@ CREATE TABLE IF NOT EXISTS horoscope."DailyHoroscopes" (
     "UpdatedAt" timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY ("ZodiacSign", "Date")
 );
+CREATE TABLE IF NOT EXISTS horoscope."DailyRuns" (
+    "Date" date PRIMARY KEY,
+    "CompletedAt" timestamptz NOT NULL DEFAULT now()
+);
 COMMIT;

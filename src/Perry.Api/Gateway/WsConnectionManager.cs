@@ -22,13 +22,29 @@ internal sealed class WsConnectionManager : INotifier
     private readonly Dictionary<Guid, HashSet<WsConnection>> users = new();
     private readonly Lock gate = new();
 
-    public void Add(WsConnection connection)
+    private bool ready;
+
+    // LISTEN has no replay. Clients must resubscribe and reload history after a gap.
+    public void SetReady(bool value)
     {
         lock (gate)
         {
+            ready = value;
+            if (!ready)
+                foreach (var set in users.Values)
+                    foreach (var connection in set) _ = connection.Stop.CancelAsync();
+        }
+    }
+
+    public bool TryAdd(WsConnection connection)
+    {
+        lock (gate)
+        {
+            if (!ready) return false;
             if (!users.TryGetValue(connection.User, out var set))
                 users.Add(connection.User, set = []);
             set.Add(connection);
+            return true;
         }
     }
 
@@ -47,6 +63,11 @@ internal sealed class WsConnectionManager : INotifier
         lock (gate)
             foreach (var connection in users.Values.SelectMany(set => set))
                 if (connection.Session == session) _ = connection.Stop.CancelAsync();
+    }
+
+    public bool HasParticipants(Guid a, Guid b)
+    {
+        lock (gate) return users.ContainsKey(a) || users.ContainsKey(b);
     }
 
     public void Notify(Guid userId, string type, object payload)

@@ -1,17 +1,17 @@
 using Chat.Application;
-using Auth.Application;
 
 namespace Perry.Api.Chat;
 
-internal sealed class LocalChatPolicy(IHostEnvironment environment, IUserRepository? users = null) : IChatPolicy
+// Only the isolated, auth-free demo can bypass the social match policy.
+internal sealed class LocalChatPolicy : IChatPolicy
 {
-    public async Task<bool> CanCreate(Guid actor, Guid peer, CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        if (!environment.IsDevelopment() || actor == peer) return false;
-        if (users is null) return LocalChatUsers.Contains(actor) && LocalChatUsers.Contains(peer);
-        return await users.FindById(actor, ct) is not null && await users.FindById(peer, ct) is not null;
-    }
+    public Task<Guid[]?> AllowedPeers(Guid actor, CancellationToken ct) =>
+        Task.FromResult<Guid[]?>(LocalChatUsers.All.Where(u => u.Id != actor).Select(u => u.Id).ToArray());
+
+    public Task<bool> CanRead(Guid actor, Guid peer, CancellationToken ct) => CanCreate(actor, peer, ct);
+
+    public Task<bool> CanCreate(Guid actor, Guid peer, CancellationToken ct) =>
+        Task.FromResult(actor != peer && LocalChatUsers.Contains(actor) && LocalChatUsers.Contains(peer));
 
     public Task<bool> CanSend(Guid actor, Guid peer, CancellationToken ct) => CanCreate(actor, peer, ct);
 }

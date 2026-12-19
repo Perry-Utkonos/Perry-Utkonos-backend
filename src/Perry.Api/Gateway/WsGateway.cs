@@ -60,7 +60,7 @@ internal static class WsGateway
         if (remaining <= TimeSpan.Zero) return;
         linked.CancelAfter(remaining);
         var ct = linked.Token;
-        manager.Add(connection);
+        if (!manager.TryAdd(connection)) return;
         try
         {
             // Close the race between the JWT check, logout and adding this connection.

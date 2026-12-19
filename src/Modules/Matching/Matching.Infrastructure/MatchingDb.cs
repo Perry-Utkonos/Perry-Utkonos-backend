@@ -69,6 +69,7 @@ public sealed class MatchingDb(DbContextOptions<MatchingDb> options) : DbContext
             """).ToListAsync(ct)).Single();
         // Retain the label the actor could see, never fetch a new name after a block.
         var wasBlocked = pair.BlockA || pair.BlockB;
+        var previousMatch = pair.MatchId;
         change(pair);
         if (!wasBlocked && (actor == a ? pair.BlockA || pair.VoteA == -1 : pair.BlockB || pair.VoteB == -1))
         {
@@ -82,6 +83,10 @@ public sealed class MatchingDb(DbContextOptions<MatchingDb> options) : DbContext
             else pair.SavedNameB = name;
         }
         await SaveChangesAsync(ct);
+        if (previousMatch is Guid ended && pair.MatchId is null)
+            await Database.ExecuteSqlAsync($"""
+                SELECT pg_notify('perry_events_v1', 'ended:' || {ended}::text || ':' || {a}::text || ':' || {b}::text)
+                """, ct);
         await tx.CommitAsync(ct);
         return pair;
     }
@@ -103,5 +108,12 @@ public sealed class MatchingDb(DbContextOptions<MatchingDb> options) : DbContext
             .Select(p => new MatchCreatedEvent(p.MatchId!.Value, p.A, p.B)).ToArrayAsync(ct);
 
     public Task Complete(Guid matchId, CancellationToken ct) =>
-        Pairs.Where(p => p.MatchId == matchId).ExecuteUpdateAsync(s => s.SetProperty(p => p.Pending, false), ct);
+        // Only the dispatcher that clears Pending broadcasts. A retry or a concurrent unmatch is a no-op.
+        Database.ExecuteSqlAsync($"""
+            WITH completed AS (
+                UPDATE matching."Pairs" SET "Pending"=false WHERE "MatchId"={matchId} AND "Pending"
+                RETURNING "MatchId", "A", "B"
+            )
+            SELECT pg_notify('perry_events_v1', 'match:' || "MatchId" || ':' || "A" || ':' || "B") FROM completed
+            """, ct);
 }

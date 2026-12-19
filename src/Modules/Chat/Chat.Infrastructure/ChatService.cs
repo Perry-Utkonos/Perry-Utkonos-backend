@@ -60,9 +60,14 @@ internal sealed class ChatService(ChatDbContext db, IChatPolicy policy) : IChatS
         var c = await RequireMember(id, actor, ct);
         if (sequence < 0 || sequence > c.Sequence) throw new ChatException(400, "Некорректная позиция прочтения");
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO chat."Reads" ("ConversationId", "UserId", "Sequence") VALUES ({id}, {actor}, {sequence})
-            ON CONFLICT ("ConversationId", "UserId") DO UPDATE
-            SET "Sequence" = GREATEST(chat."Reads"."Sequence", EXCLUDED."Sequence")
+            WITH advanced AS (
+                INSERT INTO chat."Reads" ("ConversationId", "UserId", "Sequence") VALUES ({id}, {actor}, {sequence})
+                ON CONFLICT ("ConversationId", "UserId") DO UPDATE SET "Sequence" = EXCLUDED."Sequence"
+                WHERE chat."Reads"."Sequence" < EXCLUDED."Sequence"
+                RETURNING "ConversationId", "UserId"
+            )
+            SELECT pg_notify('perry_events_v1', 'read:' || "ConversationId" || ':' || "UserId" || ':' ||
+                {(actor == c.UserA ? c.UserB : c.UserA)}::text) FROM advanced
             """, ct);
         await tx.CommitAsync(ct);
     }

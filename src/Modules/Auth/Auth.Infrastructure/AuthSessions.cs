@@ -86,7 +86,8 @@ internal sealed class AuthSessions(AuthDbContext db, IUserRepository users, IAut
 
     private Task Revoke(Session session, CancellationToken ct) =>
         db.Database.ExecuteSqlAsync($"""
-            UPDATE identity."Sessions" SET "Revoked" = true WHERE "Id" = {session.Id}
+            UPDATE identity."Sessions" SET "Revoked" = true WHERE "Id" = {session.Id};
+            SELECT pg_notify('perry_events_v1', 'revoke:' || {session.Id}::text)
             """, ct);
 
     private async Task<AuthResult> Issue(User user, Session session, CancellationToken ct)

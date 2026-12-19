@@ -2,18 +2,23 @@
 
 Модуль личных текстовых переписок для монолита Perry.Api: ASP.NET Core 10, PostgreSQL и WebSocket.
 
-## Локальный запуск
+## Запуск из корня репозитория
 
-Одинаковая команда для Windows, macOS и Linux. Из корня репозитория:
+| Режим | Команда | База PostgreSQL |
+| --- | --- | --- |
+| Локальный (по умолчанию) | `dotnet run --project tools/LocalLauncher` | Docker, `127.0.0.1:55432/chat_local` |
+| Общий | `dotnet run --project tools/LocalLauncher -- shared` | Tailscale, `100.64.0.11:5432/postgres` |
 
-```sh
-dotnet run --project tools/LocalLauncher
-```
+По умолчанию API слушает порт 7000. Для другого порта задайте Api__Port и сохраните его при вызове stop. Перед переключением остановите API. Оба режима включают Auth, Profiles, Matching, Chat, Tarot, Scrapper и Recommendations.
 
-Лаунчер поднимает PostgreSQL в Docker и запускает API с профилем `ChatLocal`.
+Для общего режима включите Tailscale. Один раз на компьютере задайте пароль в разделе `Shared:Password` через «Управление секретами пользователя» проекта Perry.Api или передайте переменную окружения `Shared__Password` при запуске. Пароль не добавляйте в Git. Имя пользователя задаётся через Shared__Username (по умолчанию postgres). Для отдельной роли достаточно CONNECT, USAGE на схемы, SELECT, INSERT, UPDATE, DELETE на таблицы приложения и доступа к LISTEN/NOTIFY.
+
+В общем режиме Docker не требуется. Запуск проверяет существующие таблицы. Изменения через API видны команде. Данные между базами не копируются. Для проверки между компьютерами запустите shared на каждом и войдите в разные аккаунты через свой localhost. Обновите все экземпляры одновременно. Старый обработчик Outbox может забрать событие без рассылки.
+
+## Проверка
 
 1. Откройте [страницу чата](http://localhost:7000/chat-local) в двух вкладках.
-2. Зарегистрируйте двух пользователей или используйте демонстрационный вход `alice` и `bob`.
+2. Зарегистрируйте двух пользователей или войдите по паролю. В локальном режиме можно выбрать демоаккаунты `alice` и `bob`.
 3. Обновите список, выберите друг друга в «Анкетах» и поставьте по лайку. Диалог появится после взаимного лайка. Выберите его и отправьте сообщение.
 4. После отмены мэтча или блокировки история недоступна до нового взаимного лайка.
 
@@ -29,17 +34,17 @@ API останавливается через `Ctrl+C` в терминале з�
 dotnet run --project tools/LocalLauncher -- stop
 ```
 
-Остановить PostgreSQL:
+Остановить локальный PostgreSQL в Docker можно отдельно.
 
 ```sh
 docker compose -f compose.chat-local.yml stop
 ```
 
-Данные сохраняются в Docker volume. При первом запуске схема создаётся автоматически.
+Локальные данные сохраняются в Docker volume. При первом запуске локальная схема создаётся автоматически.
 
 Для подключения к локальной базе: `127.0.0.1:55432`, база и пользователь — `chat_local`, пароль — `chat_local_only`.
 
-Если запуск не удался, проверьте, что Docker запущен, а порт 7000 не занят другой копией API. Логи базы: `docker compose -f compose.chat-local.yml logs postgres`.
+Если локальный запуск не удался, проверьте, что Docker запущен, а порт 7000 не занят другой копией API. Логи базы: `docker compose -f compose.chat-local.yml logs postgres`.
 
 ## WebSocket
 
@@ -59,11 +64,22 @@ docker compose -f compose.chat-local.yml stop
 | chat.send | conversationId, clientMessageId (UUID), body до 4000 символов |
 | chat.read | conversationId, sequence |
 | chat.reads | conversationId |
+| tarot.draw | conversationId, необязательный question |
+| recommendations.daily | необязательная date в формате YYYY-MM-DD |
+| recommendations.rebuild | {} для пересчёта за сегодня по Москве |
 
 Ответ содержит requestId и type со значением result (payload) или error (status, detail). Событие chat.message.sent содержит payload с eventId и message. Оно приходит на все подключения обоих участников, иногда раньше ответа. Устраняйте дубли по message.id. Для повторной отправки сохраните clientMessageId. Для пропущенных сообщений используйте chat.history с after.
 
 Если событие Outbox повреждено или диалог отсутствует, ChatDispatcher записывает идентификатор события в журнал и помечает ProcessedAt значением -infinity. После исправления данных сбросьте ProcessedAt в NULL для повторной обработки.
 
-Лимит одного подключения — 120 команд за 10 секунд, до 32 КиБ на входящее JSON-сообщение. Поддерживается один экземпляр API. HTTP-маршруты /api/chat остаются в [Swagger](http://localhost:7000/swagger) и вызывают те же обработчики MediatR.
+Лимит одного подключения — 120 команд за 10 секунд, до 32 КиБ на входящее JSON-сообщение. Каждый экземпляр API подписывается на канал PostgreSQL perry_events_v1. HTTP-маршруты /api/chat остаются в [Swagger](http://localhost:7000/swagger) и вызывают те же обработчики MediatR.
 
-Вне ChatLocal включите Chat:Enabled, задайте ConnectionStrings:Chat, примените Database/001_InitialChat.sql и подключите IChatPolicy для проверки мэтчей и блокировок. Без политики создание и новая отправка вернут 503. Включите Auth или задайте внешний провайдер через Chat:Authentication:Authority и Chat:Authentication:Audience.
+Вне ChatLocal включите Chat:Enabled, задайте ConnectionStrings:Chat, примените Database/001_InitialChat.sql и подключите IChatPolicy для проверки мэтчей и блокировок. Без политики список пуст, чтение недоступно, создание и новая отправка вернут 503. Включите Auth или задайте внешний провайдер через Chat:Authentication:Authority и Chat:Authentication:Audience.
+
+## Синхронизация и фоновые задачи
+
+Для общей базы примените один раз SQL модулей Scrapper и Recommendations из их каталогов Database. При запуске shared проверяет наличие таблиц без загрузки демоданных. Даты считаются по Москве. Планировщик проверяет завершение сбора при запуске и каждые пять минут. PostgreSQL advisory lock ограничивает выполнение одним экземпляром, а horoscope."DailyRuns" хранит завершённые даты. Переменная Scrapper__ScheduleEnabled=false отключает фоновый сбор.
+
+События chat.message.sent, chat.read (conversationId, userId, sequence), matching.created, matching.ended и отзыв сессии проходят через LISTEN/NOTIFY в одной базе. Нужен прямой доступ к PostgreSQL с постоянной сессией LISTEN. При разрыве подписки сервер закрывает WebSocket. После переподключения обновите список мэтчей, диалогов, позиции прочтения и историю с последней непрерывной sequence. Уведомления не хранятся. JWT в Development по умолчанию действует на выдавшем его процессе.
+
+Tarot возвращает расклад инициатору. Без Tarot__Ai__BaseUrl, Tarot__Ai__Model и Tarot__Ai__ApiKey используется локальный ответ. Внешнему провайдеру передаются вопрос и ориентации карт без полей анкет. Устаревший POST /api/Scrape с необслуживаемой очередью удалён.

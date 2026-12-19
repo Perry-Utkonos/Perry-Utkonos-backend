@@ -9,7 +9,8 @@ using System.Text.Json;
 
 if (args is ["--help"] or ["-h"])
 {
-    Console.WriteLine("Start: dotnet run --project tools/LocalLauncher");
+    Console.WriteLine("Local:  dotnet run --project tools/LocalLauncher [-- local]");
+    Console.WriteLine("Shared: dotnet run --project tools/LocalLauncher -- shared (Tailscale)");
     Console.WriteLine("Stop:  dotnet run --project tools/LocalLauncher -- stop");
     Console.WriteLine("Ctrl+C also stops the API. PostgreSQL retains its data and keeps running.");
     return 0;
@@ -27,12 +28,16 @@ ConsoleCancelEventHandler cancelHandler = (_, e) =>
 try
 {
     var root = FindRepositoryRoot();
+    var configuredPort = Environment.GetEnvironmentVariable("Api__Port") ?? "7000";
+    if (!int.TryParse(configuredPort, out var port) || port is < 1 or > 65535)
+        throw new InvalidOperationException("Api__Port must be between 1 and 65535.");
     var identity = OperatingSystem.IsWindows() ? root.ToUpperInvariant() : root;
-    var pipeName = "perry-chat-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..16];
+    var pipeName = "perry-chat-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{identity}:{port}")))[..16];
 
     if (args is ["stop"] or ["--stop"])
-        return await RequestStop(pipeName);
-    if (args.Length != 0)
+        return await RequestStop(pipeName, port);
+    var shared = args is ["shared"];
+    if (!shared && args is not ([] or ["local"]))
     {
         Console.Error.WriteLine("Unknown arguments. Use --help for usage.");
         return 2;
@@ -51,35 +56,43 @@ try
     controlTask = WatchStop(control, shutdown);
     Console.CancelKeyPress += cancelHandler;
 
-    if (!PortAvailable())
+    if (!PortAvailable(port))
     {
-        Console.Error.WriteLine("Port 7000 is already in use. Stop the previous API in its original terminal before starting another copy.");
+        Console.Error.WriteLine($"Port {port} is already in use. Stop the previous API in its original terminal before starting another copy.");
         return 1;
     }
 
-    Console.WriteLine("Starting local PostgreSQL...");
-    var databaseExit = await Run(Command("docker", root, "compose", "-f", "compose.chat-local.yml", "up", "-d", "--wait"), shutdown.Token);
-    if (databaseExit != 0)
+    if (shared)
+        Console.WriteLine("Shared PostgreSQL via Tailscale. Changes are visible to the team.");
+    else
     {
-        Console.Error.WriteLine("PostgreSQL did not start. Check the Docker output above.");
-        return databaseExit;
+        Console.WriteLine("Starting local PostgreSQL...");
+        var databaseExit = await Run(Command("docker", root, "compose", "-f", "compose.chat-local.yml", "up", "-d", "--wait"), shutdown.Token);
+        if (databaseExit != 0)
+        {
+            Console.Error.WriteLine("PostgreSQL did not start. Check the Docker output above.");
+            return databaseExit;
+        }
     }
 
     var projectDirectory = Path.Combine(root, "src", "Perry.Api");
     var project = Path.Combine(projectDirectory, "Perry.Api.csproj");
-    var buildExit = await Run(Command("dotnet", root, "build", project, "--configuration", "Debug", "--nologo"), shutdown.Token);
+    var artifacts = Path.Combine(root, "tools", "LocalLauncher", "bin", "artifacts");
+    var buildExit = await Run(Command("dotnet", root, "build", project, "--configuration", "Debug",
+        "--artifacts-path", artifacts, "--nologo"), shutdown.Token);
     if (buildExit != 0)
         return buildExit;
 
     // Own the API directly: a 'dotnet run' wrapper can exit before its child.
-    var api = Command("dotnet", projectDirectory, Path.Combine(projectDirectory, "bin", "Debug", "net10.0", "Perry.Api.dll"));
+    var api = Command("dotnet", projectDirectory, Path.Combine(artifacts, "bin", "Perry.Api", "debug", "Perry.Api.dll"));
     using (var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(projectDirectory, "Properties", "launchSettings.json"))))
     {
-        foreach (var variable in settings.RootElement.GetProperty("profiles").GetProperty("ChatLocal").GetProperty("environmentVariables").EnumerateObject())
+        foreach (var variable in settings.RootElement.GetProperty("profiles").GetProperty(shared ? "Shared" : "ChatLocal").GetProperty("environmentVariables").EnumerateObject())
             api.Environment[variable.Name] = variable.Value.GetString();
     }
     api.Environment["DOTNET_ENVIRONMENT"] = "Development";
-    Console.WriteLine("Starting the API. Open http://localhost:7000/chat-local once ready.");
+    api.Environment["Api__Port"] = port.ToString();
+    Console.WriteLine($"Starting the API. Open http://localhost:{port}/chat-local once ready.");
     return await Run(api, shutdown.Token);
 }
 catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
@@ -156,9 +169,9 @@ static async Task<int> Run(ProcessStartInfo start, CancellationToken ct)
     }
 }
 
-static bool PortAvailable()
+static bool PortAvailable(int port)
 {
-    var probe = new TcpListener(IPAddress.Loopback, 7000);
+    var probe = new TcpListener(IPAddress.Loopback, port);
     try { probe.Start(); return true; }
     catch (SocketException) { return false; }
     finally { probe.Stop(); }
@@ -196,7 +209,7 @@ static async Task WatchStop(NamedPipeServerStream pipe, CancellationTokenSource 
     }
 }
 
-static async Task<int> RequestStop(string pipeName)
+static async Task<int> RequestStop(string pipeName, int port)
 {
     using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut,
         PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
@@ -209,12 +222,12 @@ static async Task<int> RequestStop(string pipeName)
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         if (await pipe.ReadAsync(new byte[1], timeout.Token) != 0)
             throw new IOException("Unexpected response from the local launcher.");
-        if (!PortAvailable())
+        if (!PortAvailable(port))
         {
-            Console.Error.WriteLine("The launcher stopped, but port 7000 is still occupied by another process.");
+            Console.Error.WriteLine($"The launcher stopped, but port {port} is still occupied by another process.");
             return 1;
         }
-        Console.WriteLine("Local API stopped. Port 7000 is free.");
+        Console.WriteLine($"Local API stopped. Port {port} is free.");
         return 0;
     }
     catch (TimeoutException)

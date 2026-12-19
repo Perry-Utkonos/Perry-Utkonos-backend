@@ -20,7 +20,8 @@ public static class ChatModuleExtensions
         {
             if (!environment.IsDevelopment())
                 throw new InvalidOperationException("Локальная авторизация разрешена только в Development");
-            services.AddScoped<IChatPolicy, LocalChatPolicy>();
+            if (!configuration.GetValue<bool>("Auth:Enabled") && !configuration.GetValue<bool>("Social:Enabled"))
+                services.AddScoped<IChatPolicy, LocalChatPolicy>();
             if (configuration.GetValue<bool>("Auth:Enabled"))
                 services.AddSingleton<LocalChatTokens>();
             else
@@ -48,7 +49,9 @@ public static class ChatModuleExtensions
             });
         }
         services.AddAuthorization();
-        services.AddHostedService<ChatDispatcher>();
+        // An instance without a policy must never claim another instance's outbox.
+        if (configuration.GetValue<bool>("Social:Enabled") || local && !configuration.GetValue<bool>("Auth:Enabled"))
+            services.AddHostedService<ChatDispatcher>();
         return services;
     }
 

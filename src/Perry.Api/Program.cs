@@ -14,15 +14,26 @@ using Tarot.Application;
 var builder = WebApplication.CreateBuilder(args);
 
 var localChatEnabled = builder.Configuration.GetValue<bool>("Chat:Local:Enabled");
-if (localChatEnabled)
+var shared = builder.Configuration.GetValue<bool>("Shared:Enabled");
+if (shared)
+    await SharedDatabase.ConfigureAsync(builder.Configuration, builder.Environment);
+else if (localChatEnabled)
 {
     if (!builder.Environment.IsDevelopment())
         throw new InvalidOperationException("ChatLocal разрешён только в Development");
     builder.Configuration.AddJsonFile("appsettings.ChatLocal.json", optional: false, reloadOnChange: false)
         .AddEnvironmentVariables().AddCommandLine(args);
+    foreach (var module in new[] { "Auth", "Chat", "Scrapper", "Recommendations" })
+    {
+        if (builder.Configuration.GetConnectionString(module) is not { } connection) continue;
+        var db = new Npgsql.NpgsqlConnectionStringBuilder(connection);
+        if (db.Host is not ("127.0.0.1" or "localhost" or "::1"))
+            throw new InvalidOperationException("ChatLocal требует локальный PostgreSQL.");
+    }
 }
 
-builder.WebHost.UseUrls("http://localhost:7000");
+var port = builder.Configuration.GetValue("Api:Port", 7000);
+builder.WebHost.UseUrls($"http://localhost:{port}");
 
 builder.Services.AddControllers();
 
@@ -49,11 +60,13 @@ builder.Services.AddSingleton<INotifier>(sp => sp.GetRequiredService<WsConnectio
 builder.Services.AddMediatR(cfg =>
 {
     cfg.RegisterServicesFromAssembly(typeof(Program).Assembly);
-    cfg.RegisterServicesFromAssembly(typeof(Scrapper.Application.UpdateDailyHoroscopesHandler).Assembly);
-    cfg.RegisterServicesFromAssembly(typeof(Tarot.Application.DrawTarotReadingHandler).Assembly);
-    cfg.RegisterServicesFromAssembly(typeof(Recommendations.Application.RecommendationsHandlers).Assembly);
+    if (scrapperEnabled)
+        cfg.RegisterServicesFromAssembly(typeof(Scrapper.Application.UpdateDailyHoroscopesHandler).Assembly);
+    if (recommendationsEnabled)
+        cfg.RegisterServicesFromAssembly(typeof(Recommendations.Application.RecommendationsHandlers).Assembly);
     if (social)
     {
+        cfg.RegisterServicesFromAssembly(typeof(Tarot.Application.DrawTarotReadingHandler).Assembly);
         cfg.RegisterServicesFromAssembly(typeof(Profiles.Application.ProfileHandlers).Assembly);
         cfg.RegisterServicesFromAssembly(typeof(Matching.Application.MatchingHandlers).Assembly);
     }
@@ -71,7 +84,7 @@ if (scrapperEnabled)
     builder.Services.AddScrapper(connection);
 }
 builder.Services.AddSingleton(sp => new TarotInterpreter(
-    new HttpClient { Timeout = TimeSpan.FromSeconds(20) },
+    new HttpClient { Timeout = TimeSpan.FromSeconds(10) },
     builder.Configuration,
     sp.GetRequiredService<ILogger<TarotInterpreter>>()));
 builder.Services.AddScoped<ITarotInterpreter>(sp => sp.GetRequiredService<TarotInterpreter>());
@@ -87,12 +100,15 @@ if (recommendationsEnabled)
 
 builder.Services.AddSingleton<UserSessionBuffer>();
 builder.Services.AddHostedService<SessionCleanupWorker>();
-builder.Services.AddSingleton<TaskQueue>();
-if (scrapperEnabled)
+if (scrapperEnabled && builder.Configuration.GetValue("Scrapper:ScheduleEnabled", true))
     builder.Services.AddHostedService<ScheduleWorker>();
 
 if (chatEnabled)
+{
+    builder.Services.AddSingleton<PostgresEvents>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<PostgresEvents>());
     builder.Services.AddChatModule(builder.Configuration, builder.Environment);
+}
 
 if (social)
 {
@@ -124,8 +140,8 @@ if (chatEnabled)
     app.MapChatModule();
     app.MapWsGateway();
 }
-if (chatEnabled && localChatEnabled)
-    app.MapLocalChat();
+if (chatEnabled && (localChatEnabled || shared))
+    app.MapLocalChat(shared);
 
 if (chatEnabled && localChatEnabled)
 {
@@ -152,10 +168,7 @@ if (recommendationsEnabled && builder.Configuration.GetValue<bool>("Recommendati
     await scope.ServiceProvider.GetRequiredService<RecommendationsDb>().InitializeSchema();
 }
 
-if (social)
-{
-    if (builder.Configuration.GetValue<bool>("Auth:Local:Enabled"))
-        await app.InitializeSocial();
+if (social && builder.Configuration.GetValue<bool>("Auth:Local:Enabled"))
+    await app.InitializeSocial();
 
-}
 app.Run();

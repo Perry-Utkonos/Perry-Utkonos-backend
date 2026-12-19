@@ -15,8 +15,15 @@ public sealed class RecommendationsDb(DbContextOptions<RecommendationsDb> option
             ORDER BY "Score" DESC, "TargetUserId"
             """).ToListAsync(ct);
 
-    public async Task UpsertAsync(IReadOnlyList<StoredRecommendation> items, CancellationToken ct)
+    public async Task ReplaceAsync(Guid userId, DateOnly date, IReadOnlyList<StoredRecommendation> items, CancellationToken ct)
     {
+        await using var tx = await Database.BeginTransactionAsync(ct);
+        var targets = items.Select(i => i.TargetUserId).ToArray();
+        await Database.ExecuteSqlAsync($"""
+            SELECT pg_advisory_xact_lock(hashtextextended({userId}::text, 0));
+            DELETE FROM recommendations."DailyRecommendations"
+            WHERE "UserId"={userId} AND "Date"={date} AND NOT ("TargetUserId" = ANY({targets}))
+            """, ct);
         foreach (var item in items)
         {
             await Database.ExecuteSqlInterpolatedAsync($"""
@@ -32,6 +39,7 @@ public sealed class RecommendationsDb(DbContextOptions<RecommendationsDb> option
                     "Reason" = EXCLUDED."Reason"
                 """, ct);
         }
+        await tx.CommitAsync(ct);
     }
 }
 

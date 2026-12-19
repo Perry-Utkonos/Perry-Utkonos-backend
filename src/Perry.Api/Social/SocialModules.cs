@@ -5,7 +5,6 @@ using Matching.Contracts;
 using Matching.Infrastructure;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
-using Perry.Api.Gateway;
 using Profiles.Application;
 using Profiles.Contracts;
 using Profiles.Infrastructure;
@@ -100,22 +99,10 @@ internal sealed class MatchDispatcher(IServiceScopeFactory scopes, ILogger<Match
     }
 }
 
-internal sealed class MatchNotifications(INotifier notifier, IServiceProvider services) :
-    INotificationHandler<MatchCreatedEvent>, INotificationHandler<MatchEndedEvent>
+internal sealed class MatchNotifications(IServiceProvider services) : INotificationHandler<MatchCreatedEvent>
 {
     public async Task Handle(MatchCreatedEvent e, CancellationToken ct)
     {
-        var chat = services.GetRequiredService<IChatService>();
-        var conversation = await chat.Create(e.UserA, e.UserB, ct);
-        if (!await services.GetRequiredService<IMatchingStore>().IsActive(e.MatchId, ct)) return;
-        notifier.Notify(e.UserA, "matching.created", new { e.MatchId, peerId = e.UserB, conversationId = conversation.Id });
-        notifier.Notify(e.UserB, "matching.created", new { e.MatchId, peerId = e.UserA, conversationId = conversation.Id });
-    }
-
-    public Task Handle(MatchEndedEvent e, CancellationToken ct)
-    {
-        notifier.Notify(e.UserA, "matching.ended", new { e.MatchId, peerId = e.UserB });
-        notifier.Notify(e.UserB, "matching.ended", new { e.MatchId, peerId = e.UserA });
-        return Task.CompletedTask;
+        await services.GetRequiredService<IChatService>().Create(e.UserA, e.UserB, ct);
     }
 }

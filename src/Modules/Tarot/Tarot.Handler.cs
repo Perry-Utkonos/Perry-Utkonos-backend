@@ -50,11 +50,13 @@ public sealed class DrawTarotReadingHandler(IChatService chat, ISender sender, I
             var reversed = RandomNumberGenerator.GetInt32(2) == 0;
             var card = deck[i];
             cards.Add(new TarotCardDto(card.UserId, card.Name, reversed, card.Summary));
-            prompt.AppendLine($"{i + 1}. {(reversed ? "Перевёрнутая" : "Прямая")} карта — {card.Name}. {card.Summary}");
+            // Do not forward either member's personal profile to an external provider.
+            prompt.AppendLine($"{i + 1}. {(reversed ? "Перевёрнутая" : "Прямая")} карта участника пары.");
         }
         prompt.Append("Сделай короткое гадание для этой пары.");
 
         var ai = await interpreter.InterpretAsync(prompt.ToString(), cancellationToken);
+        await chat.RequireMember(request.ConversationId, request.Actor, cancellationToken);
         var interpretation = ai ?? BuildFallback(question, cards);
         return new TarotReadingDto(Guid.NewGuid(), request.ConversationId, cards.ToArray(),
             interpretation, ai is not null, DateTimeOffset.UtcNow);

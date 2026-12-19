@@ -1,6 +1,8 @@
 using Auth.Contracts;
 using Chat.Contracts;
 using MediatR;
+using Chat.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 
 namespace Perry.Api.Gateway;
 
@@ -9,15 +11,14 @@ public interface INotifier
     void Notify(Guid userId, string type, object payload);
 }
 
-internal sealed class MessageSentHandler(INotifier notifier) : INotificationHandler<MessageSentEvent>
+// The scoped context belongs to ChatDispatcher. PostgreSQL publishes only after its outbox commit.
+internal sealed class MessageSentHandler(IServiceProvider services) : INotificationHandler<MessageSentEvent>
 {
-    public Task Handle(MessageSentEvent e, CancellationToken ct)
-    {
-        var payload = new { e.EventId, e.Message };
-        notifier.Notify(e.Message.SenderId, "chat.message.sent", payload);
-        notifier.Notify(e.RecipientId, "chat.message.sent", payload);
-        return Task.CompletedTask;
-    }
+    public Task Handle(MessageSentEvent e, CancellationToken ct) =>
+        services.GetRequiredService<ChatDbContext>().Database.ExecuteSqlAsync($"""
+            SELECT pg_notify('perry_events_v1', 'message:' || {e.EventId}::text || ':' || {e.Message.Id}::text ||
+                ':' || {e.Message.SenderId}::text || ':' || {e.RecipientId}::text)
+            """, ct);
 }
 
 internal sealed class RevokeConnections(WsConnectionManager connections) : INotificationHandler<SessionRevokedEvent>

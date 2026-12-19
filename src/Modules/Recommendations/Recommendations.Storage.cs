@@ -14,5 +14,5 @@ public sealed record StoredRecommendation(
 public interface IRecommendationStore
 {
     Task<IReadOnlyList<StoredRecommendation>> GetAsync(Guid userId, DateOnly date, CancellationToken ct);
-    Task UpsertAsync(IReadOnlyList<StoredRecommendation> items, CancellationToken ct);
+    Task ReplaceAsync(Guid userId, DateOnly date, IReadOnlyList<StoredRecommendation> items, CancellationToken ct);
 }

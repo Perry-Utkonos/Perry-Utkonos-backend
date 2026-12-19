@@ -6,6 +6,7 @@ using Profiles.Contracts;
 using Recommendations.Application;
 using Recommendations.Contracts;
 using Tarot.Contracts;
+using Scrapper.Contracts;
 using Perry.Api.Social;
 using MediatR;
 
@@ -96,6 +97,7 @@ internal static class WsRouter
                     payload = await sender.Send(new GetReads(actor, Payload<Dialog>().ConversationId), ct);
                     break;
                 case "tarot.draw":
+                    if (social is null) return Error(404, "Таро требует включённых анкет и мэтчей.");
                     var draw = Payload<TarotDraw>();
                     payload = await sender.Send(new DrawTarotReading(actor, draw.ConversationId, draw.Question), ct);
                     break;
@@ -111,6 +113,8 @@ internal static class WsRouter
                         return Error(404, "Модуль рекомендаций выключен.");
                     var rebuild = frame.Payload.ValueKind == JsonValueKind.Object
                         ? Payload<RecommendationsQuery>() : new RecommendationsQuery();
+                    if (rebuild.Date is { } day && day != HoroscopeDay.Today)
+                        return Error(400, "Пересчёт доступен только за сегодня по Москве.");
                     payload = await sender.Send(new RebuildMyRecommendations(actor, rebuild.Date), ct);
                     break;
                 default:

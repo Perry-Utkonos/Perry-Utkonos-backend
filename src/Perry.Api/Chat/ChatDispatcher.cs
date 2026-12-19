@@ -19,10 +19,23 @@ internal sealed class ChatDispatcher(IServiceScopeFactory scopes, ILogger<ChatDi
                 var publisher = scope.ServiceProvider.GetRequiredService<IPublisher>();
                 var db = scope.ServiceProvider.GetRequiredService<ChatDbContext>();
                 await using var tx = await db.Database.BeginTransactionAsync(stoppingToken);
-                var events = await db.Outbox.FromSqlRaw("""
-                    SELECT * FROM chat."Outbox" WHERE "ProcessedAt" IS NULL
-                    ORDER BY "CreatedAt" LIMIT 20 FOR UPDATE SKIP LOCKED
-                    """).ToListAsync(stoppingToken);
+                IQueryable<global::Chat.Domain.OutboxEvent> pending;
+                if (access is LocalChatPolicy)
+                {
+                    // A standalone demo must never claim another instance's real-user events.
+                    var ids = LocalChatUsers.All.Select(u => u.Id).ToArray();
+                    pending = db.Outbox.FromSqlInterpolated($"""
+                        SELECT o.* FROM chat."Outbox" o JOIN chat."Conversations" c ON c."Id"=o."ConversationId"
+                        WHERE o."ProcessedAt" IS NULL AND c."UserA"=ANY({ids}) AND c."UserB"=ANY({ids})
+                        ORDER BY o."CreatedAt" LIMIT 20 FOR UPDATE OF o SKIP LOCKED
+                        """);
+                }
+                else
+                    pending = db.Outbox.FromSqlRaw("""
+                        SELECT * FROM chat."Outbox" WHERE "ProcessedAt" IS NULL
+                        ORDER BY "CreatedAt" LIMIT 20 FOR UPDATE SKIP LOCKED
+                        """);
+                var events = await pending.ToListAsync(stoppingToken);
                 foreach (var e in events)
                 {
                     var c = await db.Conversations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == e.ConversationId, stoppingToken);

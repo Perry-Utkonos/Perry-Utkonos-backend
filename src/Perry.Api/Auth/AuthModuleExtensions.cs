@@ -21,7 +21,8 @@ public static class AuthModuleExtensions
             ?? throw new InvalidOperationException("Задайте ConnectionStrings:Auth для включения авторизации.");
         var jwt = new AuthJwtSettings(configuration, environment);
         services.AddAuthInfrastructure(connection, jwt);
-        services.AddHostedService<RegistrationDispatcher>();
+        if (configuration.GetValue<bool>("Social:Enabled"))
+            services.AddHostedService<RegistrationDispatcher>();
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
         {
             options.MapInboundClaims = false;

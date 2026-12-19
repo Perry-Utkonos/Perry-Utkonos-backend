@@ -13,23 +13,33 @@ public sealed class RecommendationsHandlers(IRecommendationStore store, ISender 
       IRequestHandler<RebuildMyRecommendations, RecommendationsDto[]>,
       INotificationHandler<DailyHoroscopesUpdatedEvent>
 {
-    public async Task<RecommendationsDto[]> Handle(GetRecommendations request, CancellationToken ct)
-    {
-        var date = request.Date ?? DateOnly.FromDateTime(DateTime.UtcNow);
-        var stored = await store.GetAsync(request.Actor, date, ct);
-        if (stored.Count == 0)
-        {
-            await GenerateForUserAsync(request.Actor, date, ct);
-            stored = await store.GetAsync(request.Actor, date, ct);
-        }
-        return Map(stored);
-    }
+    public Task<RecommendationsDto[]> Handle(GetRecommendations request, CancellationToken ct) =>
+        Load(request.Actor, request.Date ?? HoroscopeDay.Today, false, ct);
 
-    public async Task<RecommendationsDto[]> Handle(RebuildMyRecommendations request, CancellationToken ct)
+    public Task<RecommendationsDto[]> Handle(RebuildMyRecommendations request, CancellationToken ct) =>
+        Load(request.Actor, request.Date ?? HoroscopeDay.Today, true, ct);
+
+    private async Task<RecommendationsDto[]> Load(Guid actor, DateOnly date, bool rebuild, CancellationToken ct)
     {
-        var date = request.Date ?? DateOnly.FromDateTime(DateTime.UtcNow);
-        await GenerateForUserAsync(request.Actor, date, ct);
-        return Map(await store.GetAsync(request.Actor, date, ct));
+        if (date == HoroscopeDay.Today)
+        {
+            var stored = await store.GetAsync(actor, date, ct);
+            var active = await sender.Send(new GetMatches(actor), ct);
+            if (rebuild || !active.Select(m => m.PeerId).ToHashSet().SetEquals(stored.Select(r => r.TargetUserId)))
+                await GenerateForUserAsync(actor, date, ct);
+        }
+
+        // Recheck the live match and visibility even for historical results and after a slow rebuild.
+        var rows = await store.GetAsync(actor, date, ct);
+        var allowed = (await sender.Send(new GetMatches(actor), ct)).Select(m => m.PeerId).ToHashSet();
+        var visible = new List<StoredRecommendation>();
+        foreach (var row in rows.Where(row => allowed.Contains(row.TargetUserId)))
+        {
+            try { await sender.Send(new GetProfile(actor, row.TargetUserId), ct); }
+            catch (ProfileException) { continue; }
+            visible.Add(row);
+        }
+        return Map(visible);
     }
 
     public async Task Handle(DailyHoroscopesUpdatedEvent notification, CancellationToken ct)
@@ -66,7 +76,11 @@ public sealed class RecommendationsHandlers(IRecommendationStore store, ISender 
         }
 
         var matches = await sender.Send(new GetMatches(userId), ct);
-        if (matches.Length == 0) return;
+        if (matches.Length == 0)
+        {
+            await store.ReplaceAsync(userId, date, [], ct);
+            return;
+        }
 
         var mySign = RecommendationCalculator.NormalizeSign(myCard?.Sign);
         var myTags = TagsOf(myCard);
@@ -93,7 +107,7 @@ public sealed class RecommendationsHandlers(IRecommendationStore store, ISender 
             }
             catch (ProfileException)
             {
-                // A hidden peer profile does not invalidate the existing match.
+                continue;
             }
 
             var peerSign = RecommendationCalculator.NormalizeSign(peer?.Sign);
@@ -119,7 +133,7 @@ public sealed class RecommendationsHandlers(IRecommendationStore store, ISender 
                 date, score, reason, DateTime.UtcNow));
         }
 
-        await store.UpsertAsync(items, ct);
+        await store.ReplaceAsync(userId, date, items, ct);
     }
 
     private static HashSet<string> TagsOf(ProfileCard? card) =>

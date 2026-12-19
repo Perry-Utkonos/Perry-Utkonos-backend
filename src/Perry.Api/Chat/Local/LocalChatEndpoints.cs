@@ -9,36 +9,39 @@ internal sealed record LocalLoginRequest(string Alias);
 
 internal static class LocalChatEndpoints
 {
-    public static void MapLocalChat(this WebApplication app)
+    public static void MapLocalChat(this WebApplication app, bool shared)
     {
         if (!app.Environment.IsDevelopment())
             throw new InvalidOperationException("ChatLocal разрешён только в Development");
         var group = app.MapGroup("/api/chat-local").WithTags("ChatLocal");
         group.AddEndpointFilter(new LoopbackOnlyFilter());
-        if (!app.Configuration.GetValue<bool>("Social:Enabled"))
+        if (!shared)
         {
-            if (app.Configuration.GetValue<bool>("Auth:Enabled"))
-                group.MapGet("/users", async (IUserRepository users, CancellationToken ct) =>
-                    Results.Ok((await users.List(100, ct)).Select(user => new LocalChatUser(user.Username, user.Id))));
-            else
-                group.MapGet("/users", () => Results.Ok(LocalChatUsers.All));
+            if (!app.Configuration.GetValue<bool>("Social:Enabled"))
+            {
+                if (app.Configuration.GetValue<bool>("Auth:Enabled"))
+                    group.MapGet("/users", async (IUserRepository users, CancellationToken ct) =>
+                        Results.Ok((await users.List(100, ct)).Select(user => new LocalChatUser(user.Username, user.Id))));
+                else
+                    group.MapGet("/users", () => Results.Ok(LocalChatUsers.All));
+            }
+            group.MapPost("/token", (LocalLoginRequest request, LocalChatTokens tokens) =>
+            {
+                var user = LocalChatUsers.All.FirstOrDefault(x => string.Equals(x.Alias, request.Alias, StringComparison.OrdinalIgnoreCase));
+                return user is null ? Results.BadRequest(new { message = "Выберите alice, bob или charlie" }) : Results.Ok(tokens.Issue(user));
+            });
         }
-        group.MapPost("/token", (LocalLoginRequest request, LocalChatTokens tokens) =>
-        {
-            var user = LocalChatUsers.All.FirstOrDefault(x => string.Equals(x.Alias, request.Alias, StringComparison.OrdinalIgnoreCase));
-            return user is null ? Results.BadRequest(new { message = "Выберите alice, bob или charlie" }) : Results.Ok(tokens.Issue(user));
-        });
         group.MapGet("/health", async (ChatDbContext db, CancellationToken ct) =>
         {
             try
             {
                 // Querying also verifies that the schema has been initialized.
                 await db.Conversations.AsNoTracking().AnyAsync(ct);
-                return Results.Ok(new { status = "ready", social = app.Configuration.GetValue<bool>("Social:Enabled") });
+                return Results.Ok(new { status = "ready", shared, social = app.Configuration.GetValue<bool>("Social:Enabled") });
             }
             catch (Exception) when (!ct.IsCancellationRequested)
             {
-                return Results.Problem(statusCode: 503, detail: "PostgreSQL или схема chat недоступны. Запустите compose.chat-local.yml.");
+                return Results.Problem(statusCode: 503, detail: shared ? "Проверьте доступ к общей базе через Tailscale." : "PostgreSQL или схема chat недоступны. Запустите compose.chat-local.yml.");
             }
         });
 

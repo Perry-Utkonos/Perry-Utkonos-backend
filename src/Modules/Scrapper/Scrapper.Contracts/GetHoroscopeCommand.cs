@@ -28,3 +28,9 @@ public sealed record GetDailyHoroscopeQuery(string ZodiacSign, DateOnly? Date = 
 public sealed record DailyHoroscopeDto(string ZodiacSign, DateOnly Date, string Text, DateTime UpdatedAt);
 
 public sealed record DailyHoroscopesUpdatedEvent(DateOnly Date) : INotification;
+
+public static class HoroscopeDay
+{
+    private static readonly TimeZoneInfo Moscow = TimeZoneInfo.FindSystemTimeZoneById("Europe/Moscow");
+    public static DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, Moscow));
+}

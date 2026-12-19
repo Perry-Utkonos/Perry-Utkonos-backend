@@ -11,7 +11,8 @@ public sealed class UpdateDailyHoroscopesHandler(IHoroscopeParser parser, IHoros
 {
     public async Task<HoroscopeResult[]> Handle(UpdateDailyHoroscopesCommand request, CancellationToken cancellationToken)
     {
-        var date = request.Date ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var date = request.Date ?? HoroscopeDay.Today;
+        if (date != HoroscopeDay.Today) return [];
         var results = new List<HoroscopeResult>(ZodiacSigns.All.Count);
 
         for (var i = 0; i < ZodiacSigns.All.Count; i++)
@@ -19,8 +20,15 @@ public sealed class UpdateDailyHoroscopesHandler(IHoroscopeParser parser, IHoros
             var sign = ZodiacSigns.All[i];
             try
             {
+                if (date != HoroscopeDay.Today) return results.ToArray();
+                if (await store.GetAsync(sign, date, cancellationToken) is { } cached)
+                {
+                    results.Add(new HoroscopeResult(sign, cached.Text, true));
+                    continue;
+                }
                 logger.LogInformation("Скраппим гороскоп для: {Sign}", sign);
                 var text = await parser.FetchHoroscopeAsync(sign, cancellationToken);
+                if (date != HoroscopeDay.Today) return results.ToArray();
                 await store.UpsertAsync(new DailyHoroscope
                 {
                     ZodiacSign = sign,
@@ -46,7 +54,7 @@ public sealed class UpdateDailyHoroscopesHandler(IHoroscopeParser parser, IHoros
 
         logger.LogInformation("Гороскопы обновлены: {Success}/{Total}",
             results.Count(r => r.Success), results.Count);
-        if (results.Any(r => r.Success))
+        if (results.All(r => r.Success) && date == HoroscopeDay.Today)
             await publisher.Publish(new DailyHoroscopesUpdatedEvent(date), cancellationToken);
         return results.ToArray();
     }
@@ -87,13 +95,15 @@ public sealed class GetDailyHoroscopeHandler(IHoroscopeParser parser, IHoroscope
         var sign = ZodiacSigns.Normalize(request.ZodiacSign);
         if (sign is null) return null;
 
-        var date = request.Date ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var date = request.Date ?? HoroscopeDay.Today;
         var stored = await store.GetAsync(sign, date, cancellationToken);
         if (stored is null)
         {
+            if (date != HoroscopeDay.Today) return null;
             try
             {
                 var text = await parser.FetchHoroscopeAsync(sign, cancellationToken);
+                if (date != HoroscopeDay.Today) return null;
                 stored = new DailyHoroscope
                 {
                     ZodiacSign = sign,
